@@ -7,23 +7,21 @@ class ChromaVectorStore:
 
     def __init__(
         self, 
-        collection_name: str = "pdf_chunks", 
+        collection_name: str = "website", 
         persist_directory: str = "./chroma_db"
         ):
-
 
         self.client = chromadb.PersistentClient(path=persist_directory)
         self.collection_name = collection_name
 
         # Create or get collection
         try:
-            self.collection = self.client.get_collection(name=collection_name)
-            print(f"Loaded existing collection: {collection_name}")
+            self.collection = self.client.get_collection(name=self.collection_name)
+            print(f"Loaded existing collection: {self.collection_name}")
 
         except:
-            #self.collection = self.client.create_collection(name=collection_name)
             self.collection = self.client.create_collection(
-                  name=collection_name,
+                  name=self.collection_name,
                   metadata={
                       "hnsw:space": "cosine"  # Options: "cosine", "l2", "ip"
                   }
