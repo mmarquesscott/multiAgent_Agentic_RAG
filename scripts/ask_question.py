@@ -1,32 +1,40 @@
+from src.agents.rag_agent import RAGAgent
 from src.embeddings.embedding_generator import EmbeddingGenerator
 from src.retrieval.chatbot_retriever import ChatbotRetriever
 from src.vectorstore.chroma_vector_store import ChromaVectorStore
 
+
 def main():
-    print("Loading RAG chatbot...")
+    print("Loading Agentic RAG chatbot...")
 
     embedding_generator = EmbeddingGenerator()
 
-    source = input(
-        "Retrieve from website or dataset? "
-    ).strip().lower()
-
-    if source == "dataset":
-        collection_name = "dataset_rag"
-    else:
-        collection_name = "nihr_rag"
-
-    vector_store = ChromaVectorStore(
-        collection_name=collection_name,
+    website_store = ChromaVectorStore(
+        collection_name="nihr_rag",
         persist_directory="./data/chroma_db",
     )
 
-    retriever = ChatbotRetriever(
-        vector_store=vector_store,
+    dataset_store = ChromaVectorStore(
+        collection_name="dataset_rag",
+        persist_directory="./data/chroma_db",
+    )
+
+    website_retriever = ChatbotRetriever(
+        vector_store=website_store,
         embedding_generator=embedding_generator,
     )
 
-    print("Chatbot ready!")
+    dataset_retriever = ChatbotRetriever(
+        vector_store=dataset_store,
+        embedding_generator=embedding_generator,
+    )
+
+    agent = RAGAgent(
+        website_retriever=website_retriever,
+        dataset_retriever=dataset_retriever,
+    )
+
+    print("Agentic RAG chatbot ready!")
     print("Type 'quit' to exit.")
 
     while True:
@@ -36,21 +44,17 @@ def main():
             print("Goodbye!")
             break
 
-        try:
-            result = retriever.generate_answer(
-                question=question,
-                n_results=5,
-            )
+        result = agent.answer(question)
 
-            print("\nAnswer:")
-            print(result["answer"])
+        print("\nSelected source:")
+        print(result.get("selected_source"))
 
-            print("\nSources:")
-            for source in result["sources"]:
-                print(f"- {source}")
+        print("\nAnswer:")
+        print(result["answer"])
 
-        except Exception as e:
-            print(f"\nError: {e}")
+        print("\nSources:")
+        for source in result.get("sources", []):
+            print("-", source)
 
 
 if __name__ == "__main__":
