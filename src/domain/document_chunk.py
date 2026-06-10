@@ -1,11 +1,14 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Optional, Dict, Any
 
 @dataclass
 class DocumentChunk:
-    id: str
-    text: str
-    source_url: str
-    page_title: Optional[str] = None
+    content: str
+    chunk_id: str
+    source: str
+    page_number: Optional[int] = None
     chunk_index: int = 0
-    metadata: Dict[str, Any] = None
+    metadata: dict[str, Any] = field(default_factory=dict)
+
+
+    

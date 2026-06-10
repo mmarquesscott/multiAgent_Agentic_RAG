@@ -57,26 +57,27 @@ class WebpageProcessor:
 
         for page_data in pages:
             # Clean the text           
-            clean_text = self.clean_text(page_data['content'])
+            #clean_text = self.clean_text(page_data['content'])
+            clean_text = normalize_text(page_data['content'])
 
             if not clean_text:
                 continue
 
             # Choose chunking strategy
             if chunking_strategy == 'fixed':
-                chunks = self.chunk_by_fixed_size(
+                chunks = self.chunker.chunk_by_fixed_size(
                     clean_text,
                     page_data['source'],
                     page_data.get('page_number')
                 )
             elif chunking_strategy == 'tokens':
-                chunks = self.chunk_by_tokens(
+                chunks = self.chunker.chunk_by_tokens(
                     clean_text,
                     page_data['source'],
                     page_data.get('page_number')
                 )
             else:  # semantic
-                chunks = self.chunk_by_semantic(
+                chunks = self.chunker.chunk_by_semantic(
                     clean_text,
                     page_data['source'],
                     page_data.get('page_number')
