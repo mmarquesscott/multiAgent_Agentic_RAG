@@ -1,4 +1,6 @@
 from bs4 import BeautifulSoup, Tag, Comment
+from urllib.parse import urljoin
+import re
 
 from src.scraping.constants import (
     NON_CONTENT_TAGS,
@@ -51,6 +53,55 @@ class HTMLCleaner:
         if root is None or not isinstance(root, Tag):
             raise TypeError("root must be a BeautifulSoup Tag")
         
+
+    def _tokens_from_attr(self, val) -> set[str]:
+        """
+        Turn class/id/aria-label values into searchable lowercase tokens.
+        Handles strings, lists (class), etc.
+        """
+        if val is None:
+            return set()
+        if isinstance(val, (list, tuple)):
+            s = " ".join(str(x) for x in val)
+        else:
+            s = str(val)
+        s = s.replace("_", " ").replace("-", " ")
+        return {t.lower() for t in re.findall(r"[a-zA-Z0-9]+", s)}
+
+    def _looks_boilerplate_by_attrs(self, el: Tag) -> bool:
+        """
+        Heuristic: element likely boilerplate if class/id/aria-label mentions common UI regions.
+        """
+        toks = set()
+        toks |= self._tokens_from_attr(el.attrs.get("id"))
+        toks |= self._tokens_from_attr(el.attrs.get("class"))
+        toks |= self._tokens_from_attr(el.attrs.get("aria-label"))
+        toks |= self._tokens_from_attr(el.attrs.get("data-testid"))
+        toks |= self._tokens_from_attr(el.attrs.get("role"))
+
+        # Keyword match
+        if toks & BOILERPLATE_KEYWORDS:
+            return True
+
+        # Common microdata-ish attributes sometimes used for breadcrumbs, etc.
+        itemtype = str(el.attrs.get("itemtype") or "").lower()
+        if "breadcrumb" in itemtype:
+            return True
+
+        return False
+
+
+    def _looks_boilerplate_by_text(self, el: Tag, max_len: int = 280) -> bool:
+        """
+        Heuristic: short blocks matching cookie/share/related/ads text patterns.
+        """
+        txt = " ".join(el.get_text(" ", strip=True).split())
+        if not txt or len(txt) > max_len:
+            return False
+        return any(rx.search(txt) for rx in BOILERPLATE_TEXT_PATTERNS)
+
+
+
     def remove_boilerplate_regions(
         self,
         root: Tag,
@@ -133,7 +184,7 @@ class HTMLCleaner:
                 continue
             if contains_main(el):
                 continue
-            if _looks_boilerplate_by_attrs(el):
+            if self._looks_boilerplate_by_attrs(el):
                 # Be a bit conservative: avoid deleting large text blocks unless it’s clearly boilerplate
                 txt = " ".join(el.get_text(" ", strip=True).split())
                 if len(txt) < 800:
@@ -148,7 +199,7 @@ class HTMLCleaner:
                 continue
             if contains_main(el):
                 continue
-            if _looks_boilerplate_by_text(el):
+            if self._looks_boilerplate_by_text(el):
                 el.decompose()
                 removals += 1
 
@@ -183,6 +234,89 @@ class HTMLCleaner:
 
         return root
     
+    def _style_has_hidden_signals(self, style: str) -> bool:
+        style = style or ""
+
+        return any(
+            rx.search(style)
+            for rx in (
+                _RE_STYLE_DISPLAY_NONE,
+                _RE_STYLE_VIS_HIDDEN,
+                _RE_STYLE_OPACITY_ZERO,
+                _RE_STYLE_ZERO_SIZE,
+                _RE_STYLE_CLIP,
+            )
+        )
+
+    def _norm(self, s: str) -> str:
+        return _RE_WS.sub(" ", (s or "").strip())
+
+    def _is_offscreen(self, style: str) -> bool:
+        """
+        Heuristic: positioned far off-screen or translated far away.
+        """
+        style = (style or "").lower()
+
+        if "position" not in style:
+            return False
+
+        if re.search(r"(left|top)\s*:\s*-\s*\d{3,}", style):
+            return True
+
+        if re.search(r"(right|bottom)\s*:\s*-\s*\d{3,}", style):
+            return True
+
+        if re.search(r"translate[xy]?\s*\(\s*-\s*\d{3,}", style):
+            return True
+
+        return False
+    
+    def _has_zero_sized_attrs(self, tag: Tag) -> bool:
+        """
+        Heuristic: explicit size attributes indicating effectively hidden.
+        """
+        for k in ("width", "height"):
+            v = tag.attrs.get(k)
+            if v is None:
+                continue
+            try:
+                # values like "0", "0px"
+                num = float(re.sub(r"[^0-9.\-]", "", str(v)) or "0")
+                if num == 0:
+                    return True
+            except Exception:
+                continue
+        return False
+
+    def _looks_like_duplicate_nav(self, tag: Tag, max_text_len: int = 240) -> bool:
+        """
+        Heuristic: blocks that are mostly links and look like menu/nav duplication.
+        Useful for 'hidden menu' text or duplicate navigation containers.
+        """
+        txt = self._norm(tag.get_text(" ", strip=True))
+        if not txt or len(txt) > max_text_len:
+            return False
+
+        links = tag.find_all("a")
+        if not links:
+            return False
+
+        link_text = self._norm(" ".join(a.get_text(" ", strip=True) for a in links))
+        if not link_text:
+            return True
+
+        # Link density: most of the text comes from links
+        if len(link_text) / max(1, len(txt)) > 0.75 and len(links) >= 4:
+            return True
+
+        # Common nav tokens
+        nav_tokens = {"home", "about", "contact", "privacy", "terms", "accessibility", "search"}
+        tokens = set(t.lower() for t in re.findall(r"[a-zA-Z]+", txt))
+        if len(tokens & nav_tokens) >= 2 and len(links) >= 3:
+            return True
+
+        return False    
+
     def remove_hidden_or_nonvisible_content(
         self,
         root: Tag,
@@ -254,17 +388,17 @@ class HTMLCleaner:
                 continue
 
             # Inline style hidden signals
-            if _style_has_hidden_signals(style):
+            if self._style_has_hidden_signals(style):
                 to_remove.append(el)
                 continue
 
             # Off-screen heuristic
-            if _is_offscreen(style):
+            if self._is_offscreen(style):
                 to_remove.append(el)
                 continue
 
             # Zero-size attributes heuristic
-            if _has_zero_sized_attrs(el):
+            if self._has_zero_sized_attrs(el):
                 to_remove.append(el)
                 continue
 
@@ -273,13 +407,13 @@ class HTMLCleaner:
             aria_expanded = str(attrs.get("aria-expanded") or "").strip().lower()
             if aria_expanded == "false":
                 # Remove only if it doesn't contain meaningful text (avoid deleting actual content that is collapsed)
-                txt = _norm(el.get_text(" ", strip=True))
+                txt = self._norm(el.get_text(" ", strip=True))
                 if len(txt) < 120:
                     to_remove.append(el)
                     continue
 
             if el.name == "details" and "open" not in attrs:
-                txt = _norm(el.get_text(" ", strip=True))
+                txt = self._norm(el.get_text(" ", strip=True))
                 if len(txt) < 200:
                     to_remove.append(el)
                     continue
@@ -288,7 +422,7 @@ class HTMLCleaner:
             for k in ("data-collapsed", "data-expanded", "data-state"):
                 v = str(attrs.get(k) or "").lower()
                 if v in {"collapsed", "closed", "false"}:
-                    txt = _norm(el.get_text(" ", strip=True))
+                    txt = self._norm(el.get_text(" ", strip=True))
                     if len(txt) < 200:
                         to_remove.append(el)
                         break
@@ -310,7 +444,7 @@ class HTMLCleaner:
                     continue
                 if contains_main(el):
                     continue
-                if _looks_like_duplicate_nav(el):
+                if self._looks_like_duplicate_nav(el):
                     el.decompose()
                     nav_removed += 1
 
