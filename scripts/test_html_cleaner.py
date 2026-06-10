@@ -1,25 +1,3 @@
-from src.scraping.constants import (
-    NON_CONTENT_TAGS,
-    PRESENTATION_ATTRS,
-    CHROME_TAGS,
-    CHROME_ROLES,
-    NOISE_TEXT_PATTERNS,
-    SVG_TAGS,
-    BOILERPLATE_TAGS,
-    BOILERPLATE_ROLES,
-    BOILERPLATE_KEYWORDS,
-    BOILERPLATE_TEXT_PATTERNS,
-    _GOOGLESITES_NOISE_TEXT,
-    _GOOGLESITES_ID_PREFIXES,
-    _GOOGLESITES_ROLES,
-    _RE_WS,
-    _RE_STYLE_DISPLAY_NONE,
-    _RE_STYLE_VIS_HIDDEN,
-    _RE_STYLE_OPACITY_ZERO,
-    _RE_STYLE_ZERO_SIZE,
-    _RE_STYLE_CLIP,
-)
-
 from bs4 import BeautifulSoup
 from src.scraping.html_cleaner import HTMLCleaner
 

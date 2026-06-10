@@ -1,6 +1,14 @@
+from src.chunking.chunker import TextChunker
 from src.scraping.crawler import Crawler
 from src.scraping.html_cleaner import HTMLCleaner
 from src.scraping.webpage_processor import WebpageProcessor
+
+from src.chunking.chunker import TextChunker
+
+chunker = TextChunker(
+    chunk_size=100,
+    chunk_overlap=20,
+)
 
 
 crawler = Crawler(
@@ -14,8 +22,20 @@ cleaner = HTMLCleaner()
 processor = WebpageProcessor(
     crawler=crawler,
     cleaner=cleaner,
-    chunker=None,
+    chunker=chunker,
 )
+
+chunks = processor.process_web(chunking_strategy="semantic")
+
+print("Chunks found:", len(chunks))
+
+for chunk in chunks:
+    print()
+    print("ID:", chunk.chunk_id)
+    print("Source:", chunk.source)
+    print("Tokens:", chunk.metadata.get("token_count"))
+    print("Content:")
+    print(chunk.content[:300])
 
 pages = processor.run_scraper()
 

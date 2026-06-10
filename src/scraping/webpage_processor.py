@@ -7,6 +7,7 @@ from typing import List, Set
 
 from src.scraping.crawler import Crawler
 from src.scraping.html_cleaner import HTMLCleaner
+from src.chunking.chunker import TextChunker
 
 
 from src.domain.document_chunk import DocumentChunk
@@ -57,7 +58,6 @@ class WebpageProcessor:
 
         for page_data in pages:
             # Clean the text           
-            #clean_text = self.clean_text(page_data['content'])
             clean_text = normalize_text(page_data['content'])
 
             if not clean_text:
@@ -88,7 +88,11 @@ class WebpageProcessor:
         #global dedupe across pages by hashing chunk content
         deduped_chunks = self.dedupe_chunks_global(all_chunks)
 
-        print(f"Created {len(all_chunks)} chunks, deduped to {len(deduped_chunks)} unique chunks")
+        print(
+            f"Created {len(all_chunks)} chunks, "
+            f"deduped to {len(deduped_chunks)} unique chunks"
+        )
+
         return deduped_chunks
 
     def dedupe_chunks_global(self, chunks: list["DocumentChunk"]) -> list["DocumentChunk"]:
@@ -124,7 +128,7 @@ class WebpageProcessor:
     def _canonicalize_for_hash(self, text: str) -> str:
         """Normalize text for stable hashing across pages."""
         text = (text or "").strip().lower()
-        text = re.sub(r"\s+", " ", t)
+        text = re.sub(r"\s+", " ", text)
         return text
 
     def _hash_text(self, text: str) -> str:
