@@ -2,6 +2,7 @@
 import chromadb
 from src.domain.document_chunk import DocumentChunk
 
+# Chroma server running in memory instantiating a Chroma instance with a collection name and embeddings provider
 class ChromaVectorStore:
     """Vector store using ChromaDB"""
 
@@ -11,6 +12,7 @@ class ChromaVectorStore:
         persist_directory: str = "./chroma_db"
         ):
 
+        # persist_directory argument to save your data across multiple runs 
         self.client = chromadb.PersistentClient(path=persist_directory)
         self.collection_name = collection_name
 
