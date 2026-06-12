@@ -21,7 +21,7 @@ def main():
             print("Goodbye!")
             break
 
-        result = retriever.answer_question(question)
+        result = retriever.answer_question(question, 2)
 
         print("\nANSWER")
         print(result["answer"])
@@ -38,6 +38,14 @@ def main():
             print(doc.page_content[:300])
             print("-" * 60)
 
+        print("\nRewritten question")
+        print(result["rewritten_question"])
+
+        print("\nRetry count")
+        print(result["retry_count"])
+
+        print("\nContext grade?")
+        print(result["context_grade"])
 
 if __name__ == "__main__":
     main()
