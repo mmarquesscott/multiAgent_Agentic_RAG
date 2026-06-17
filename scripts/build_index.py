@@ -7,7 +7,13 @@ from src.vectorstore.chroma_vector_store import ChromaVectorStore
 
 
 def main():
-    base_url = "https://bepartofresearch.nihr.ac.uk/"
+    seed_urls = [
+#        "https://bepartofresearch.nihr.ac.uk/",
+#        "https://www.nihr.ac.uk/",
+        "https://sites.google.com/nihr.ac.uk/pof-support-pages/home"
+#        "https://www.hra.nhs.uk/"
+#        "https://www.gov.uk/government/organisations/medicines-and-healthcare-products-regulatory-agency/about",
+    ]
 
     print("=== Initialising components ===")
 
@@ -38,13 +44,30 @@ def main():
     print("\n=== Resetting vector store ===")
     vector_store.reset_collection()
 
-    print("\n=== Processing website ===")
+    all_chunks = []
 
-    chunks = processor.process_web(
-        chunking_strategy="semantic"
-    )
+    for base_url in seed_urls:
+        print(f"\n=== Processing website: {base_url} ===")
 
-    print(f"\nGenerated {len(chunks)} chunks")
+        crawler = Crawler(
+            seed_url=base_url,
+        )
+
+        processor = WebpageProcessor(
+            crawler=crawler,
+            cleaner=cleaner,
+            chunker=chunker,
+        )
+
+        chunks = processor.process_web(
+            chunking_strategy="semantic"
+        )
+
+        print(f"Generated {len(chunks)} chunks from {base_url}")
+
+        all_chunks.extend(chunks)
+
+    print(f"\nTotal chunks from all websites: {len(all_chunks)}")
 
     if not chunks:
         print("No chunks produced.")
