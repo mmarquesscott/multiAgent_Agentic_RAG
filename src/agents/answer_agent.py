@@ -38,6 +38,10 @@ Dataset context:
 {dataset_context}
 
 Instructions:
+- Preserve the user's original intent.
+- Judge whether the retrieved context is sufficient to answer the specific question asked.
+- For definition questions, an explicit definition or clear explanation of the requested term is sufficient for FULL.
+- Do not require unrelated information such as study IDs, funders, eligibility criteria, or recruitment status unless the user asks for it.
 - If context_grade is FULL, answer directly.
 - If context_grade is PARTIAL, answer what is known and clearly state what cannot be confirmed.
 - If context_grade is NONE, say that there is not enough relevant information.
@@ -159,4 +163,29 @@ Revised answer:
             "answer": final_answer,
             "draft_answer": draft_answer,
             "critique": critique,
+        }
+
+    def build_evaluation_record(
+        self,
+        question: str,
+        generated_answer: str,
+        website_context: str = "",
+        dataset_context: str = "",
+        context_grade: str = "FULL",
+    ):
+        contexts = []
+
+        if website_context.strip():
+            contexts.append(website_context)
+
+        if dataset_context.strip():
+            contexts.append(dataset_context)
+
+        return {
+            "question": question,
+            "generated_answer": generated_answer,
+            "retrieved_contexts": contexts,
+            "website_context": website_context,
+            "dataset_context": dataset_context,
+            "context_grade": context_grade,
         }

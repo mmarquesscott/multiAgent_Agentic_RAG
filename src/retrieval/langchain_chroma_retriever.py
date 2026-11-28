@@ -2,6 +2,7 @@ from langchain_chroma import Chroma
 from langchain_openai import OpenAIEmbeddings
 
 
+
 class LangChainChromaRetriever:
     """LangChain wrapper around an existing Chroma collection."""
 

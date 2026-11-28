@@ -1,0 +1,10 @@
+[
+  {
+    "question_id": "Q0001",
+    "question_type": "exact_match",
+    "question": "What does IRAS stand for?",
+    "generated_answer": "IRAS stands for Integrated Research Application System.",
+    "faithfulness": 1.0,
+    "answer_relevancy": 0.9999997806006284
+  }
+]

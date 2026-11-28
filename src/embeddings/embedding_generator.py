@@ -4,6 +4,10 @@ from openai import OpenAI
 import time
 import os
 
+import logging
+
+logger = logging.getLogger(__name__)
+
 load_dotenv()
 
 class EmbeddingGenerator:
@@ -20,15 +24,21 @@ class EmbeddingGenerator:
     def generate_embedding(self, text: str) -> list[float]:
         """Generate embedding for single text"""
         try:
-            print("Generate embedding:")
-            print(text)
+            logger.debug(
+                "\n=== GENERATING EMBEDDING ===\n"
+                "%s",
+                text
+            )
             response = self.client.embeddings.create(
                 model=self.model,
                 input=text.replace("\n", " ")
             )
             return response.data[0].embedding
         except Exception as e:
-            print(f"Error generating embedding: {e}")
+            logger.error(
+                "Error generating embedding: %s",
+                e
+            )
             return None
 
     def generate_embeddings_batch(self, texts: list[str], batch_size: int = 50) -> list[list[float]]:
@@ -37,7 +47,11 @@ class EmbeddingGenerator:
 
         for i in range(0, len(texts), batch_size):
             batch = texts[i:i + batch_size]
-            print(f"Processing batch {i//batch_size + 1}/{(len(texts)-1)//batch_size + 1}")
+            logger.info(
+                "Processing batch %s/%s",
+                i // batch_size + 1,
+                (len(texts) - 1) // batch_size + 1
+            )
 
             try:
                 response = self.client.embeddings.create(
@@ -51,7 +65,11 @@ class EmbeddingGenerator:
                 time.sleep(0.1)
 
             except Exception as e:
-                print(f"Error in batch {i//batch_size + 1}: {e}")
+                logger.error(
+                    "Error in batch %s: %s",
+                    i // batch_size + 1,
+                    e
+                )
                 # Add None for failed embeddings
                 embeddings.extend([None] * len(batch))
 

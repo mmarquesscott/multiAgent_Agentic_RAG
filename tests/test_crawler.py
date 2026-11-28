@@ -1,7 +1,7 @@
 from src.scraping.crawler import Crawler
 
 
-BASE_URL = "https://bepartofresearch.nihr.ac.uk/"
+BASE_URL = " https://sites.google.com/nihr.ac.uk/pof-support-pages/"
 
 crawler = Crawler(
     seed_url=BASE_URL,

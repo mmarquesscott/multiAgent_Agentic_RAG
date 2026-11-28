@@ -4,6 +4,7 @@ import hashlib
 import tiktoken
 import re
 from typing import List, Set
+import asyncio
 
 from src.scraping.crawler import Crawler
 from src.scraping.html_cleaner import HTMLCleaner
@@ -42,11 +43,13 @@ class WebpageProcessor:
                         "title": title,
                     }
                 )
+        
+        print("TOTAL SCRAPED PAGES:", len(pages))
 
         return pages
 
 
-    def process_web(self, chunking_strategy="fixed"):
+    def process_web(self, chunking_strategy="semantic"):
         pages = self.run_scraper()  
         
         if not pages:

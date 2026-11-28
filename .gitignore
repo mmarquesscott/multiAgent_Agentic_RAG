@@ -1,25 +1,216 @@
-# Virtual environment
+
+# ==========================================
+# PYTHON ENVIRONMENT
+# ==========================================
+
 .venv/
-
-# VS Code settings
-.vscode/
-
-# Jupyter checkpoints
-.ipynb_checkpoints/
+venv/
+env/
 
 # Python cache
 __pycache__/
 *.pyc
+*.pyo
+*.pyd
+.pytest_cache/
+.mypy_cache/
 
-# Environment variables
+# ==========================================
+# IDE AND DEVELOPMENT ENVIRONMENT
+# ==========================================
+
+.vscode/
+.idea/
+*.code-workspace
+
+# Jupyter checkpoints
+.ipynb_checkpoints/
+
+# ==========================================
+# CREDENTIALS AND SECRETS
+# ==========================================
+
 .env
+.env.*
+!.env.example
+*.pem
+*.key
+credentials.json
+secrets.json
 
-# Chroma database
+# ==========================================
+# RESEARCH DATA AND CONFIDENTIAL INFORMATION
+# ==========================================
+
+# Exclude all research data by default
+/data/*
+
+# Dataset files
+*.csv
+*.xlsx
+*.xls
+*.parquet
+*.tsv
+
+# Local SQL databases
+*.db
+*.sqlite
+*.sqlite3
+*.db-wal
+*.db-shm
+*.db-journal
+
+# ==========================================
+# VECTOR DATABASES AND EMBEDDINGS
+# ==========================================
+
 chroma_db/
+chroma_store/
+vectorstore_data/
 
-# Data files
-data/raw/
-data/processed/
+# ==========================================
+# EVALUATION OUTPUTS
+# ==========================================
 
-# Evaluation outputs
 results/
+/ragas_results/
+evaluation_outputs/
+# SQL semantic validator evaluation results
+/evaluation/*
+!/evaluation/sql_semantic_validator/
+/evaluation/sql_semantic_validator/*
+!/evaluation/sql_semantic_validator/regression_test_results.json
+
+# ==========================================
+# APPLICATION LOGS AND DIAGNOSTICS
+# ==========================================
+
+logs/
+*.log
+reflection_*.txt
+proposed_answer*.txt
+
+# ==========================================
+# ARCHIVES AND BACKUPS
+# ==========================================
+
+Archive/
+Backup/
+backups/
+*.bak
+*.backup
+*_backup.*
+* - Copy.*
+
+# ==========================================
+# NOTEBOOKS AND EXTRACTED CONTENT
+# ==========================================
+
+# Exclude until reviewed for sensitive outputs
+/notebooks/
+
+# ==========================================
+# OPERATING SYSTEM FILES
+# ==========================================
+
+.DS_Store
+Thumbs.db
+desktop.ini
+
+
+# ============================================================
+# Approved research resources for academic reproducibility
+# ============================================================
+
+# Semantic layers
+!/data/semantic_layers/
+/data/semantic_layers/*
+!/data/semantic_layers/bpor_semantic_layer.json
+!/data/semantic_layers/cpms_semantic_layer.json
+
+# Domain-specific terminology
+!/data/terminology/
+/data/terminology/*
+!/data/terminology/bpor_category_conditions.csv
+!/data/terminology/bpor_terminology.json
+!/data/terminology/domain_terminology.py
+
+# SQL evaluation benchmarks
+!/data/Evaluation/
+/data/Evaluation/*
+!/data/Evaluation/bpor_cpms_rag_evaluation.json
+!/data/Evaluation/bpor_cpms_rag_evaluation_sqlite.json
+
+# RAGAS evaluation results
+!/data/ragas_results/
+/data/ragas_results/*
+!/data/ragas_results/ragas_relevancy_diagnostics.csv
+!/data/ragas_results/ragas_scores.csv
+!/data/ragas_results/ragas_scores.json
+!/data/ragas_results/ragas_six_metrics.csv
+!/data/ragas_results/ragas_six_metrics.json
+!/data/ragas_results/ragas_six_metrics_summary.csv
+!/data/ragas_results/ragas_summary.csv
+!/data/ragas_results/ragas_six_metrics_relevancy_diagnostics.csv
+
+
+# ============================================================
+# Local database maintenance and data extraction scripts
+# ============================================================
+
+/scripts/AddStudyStatusDate.py
+/scripts/backup_database.py
+/scripts/check_study_duplicates.py
+/scripts/export_cpms_views_to_csv.py
+/scripts/export_study_schema.py
+/scripts/filter_cpms_related_tables.py
+/scripts/import_new_study.py
+/scripts/import_study_participant_activity.py
+/scripts/import_study_status_history.py
+/scripts/import_study_updated.py
+/scripts/migrate_cpms_integer_columns.py
+/scripts/migrate_study_table.py
+/scripts/query_cpms.py
+/scripts/rebuild_cpms.py
+/scripts/rebuild_cpms_from_csv.py
+/scripts/rename_study_tables.py
+/scripts/replace_cpms_studysites.py
+/scripts/SELECT \[StudyTrustSiteID\].sql
+/scripts/update_cpms_study.py
+/scripts/update_cpms_table.py
+/scripts/update_study_columns.py
+/scripts/validate_study_update.py
+/scripts/diagnoseJSONfile.py
+
+/scripts/create_CPMS_RAG_database.py
+
+
+# ==========================================
+# Research article - LaTeX generated files
+# ==========================================
+
+/article/**/*.aux
+/article/**/*.bbl
+/article/**/*.bcf
+/article/**/*.blg
+/article/**/*.log
+/article/**/*.run.xml
+/article/**/*.synctex.gz
+/article/**/*.fdb_latexmk
+/article/**/*.fls
+/article/**/*.toc
+/article/**/*.lof
+/article/**/*.lot
+/article/**/*.out
+/article/**/*.nav
+/article/**/*.snm
+/article/**/*.bak
+/article/**/desktop.ini
+
+# External academic supplementary material
+/article/ooag106_supplementary_data.docx
+
+/article/svproc.cls
+# Original project proposals containing personal information
+/article/MarleneScottProposal.pdf
+/article/ProjectProposal.pdf

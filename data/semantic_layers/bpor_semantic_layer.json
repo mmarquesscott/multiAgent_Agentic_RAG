@@ -1,0 +1,1100 @@
+{
+  "database": "BPoR",
+  "description": "Semantic layer for the BPoR database",
+  "tables": [
+    {
+      "table": "studyBPoR",
+      "description": "Registered study records from contributing sources; supports study discovery and analysis of recorded study attributes, not participant-level activity or live recruitment verification.",
+      "grain": "One row per registered study record, uniquely identified by idtrial. Both idtrial and trialIdentifyingNumber have unique database indexes.",
+      "query_rules": [
+        "The primary key of studyBPoR is idtrial.",
+        "trialIdentifyingNumber is a unique, non-null external registry identifier.",
+        "Each row represents one registered study record.",
+        "COUNT(*) is valid when counting study records directly from studyBPoR.",
+        "The idtrial column has a unique database index.",
+        "The trialIdentifyingNumber column has a unique database index.",
+        "Both identifiers have been validated as unique and non-null in the current dataset.",
+        "Distinguish a study investigating a concept from a record merely mentioning it. Treat keyword matches as candidates, not verified semantic matches.",
+        "For clinical discovery, use condition and category with title or summary evidence when needed; distinguish positive classifications, negation, background, eligibility and prevention. Do not globally exclude a record solely because a negated mention occurs alongside positive evidence.",
+        "For categorical filters use validated stored values and exact normalized comparisons where appropriate; do not match Recruiting by substring because Not Recruiting also matches.",
+        "Distinguish missing, blank, placeholder, unknown and not applicable values from negative or zero values; do not invent missing facts.",
+        "For individual study lists retain registry identifier, title and evidence supporting the requested filters; use deterministic ordering by idtrial and bounded pages. Reduce page size before removing verification evidence.",
+        "Count matching records with the same validated filters as the list; do not apply page limits before aggregation. A candidate count is not a verified semantic count.",
+        "Do not infer actual recruitment, current eligibility, study outcomes or historical status from planned or snapshot fields.",
+        "Use the date field corresponding to the requested event; distinguish registry update from UKCTG update. Validate date representation and report missing or invalid dates separately when relevant.",
+        "Do not assume example_values are exhaustive or that similarly named fields are interchangeable. Where definitions or encodings are unverified, inspect values or disclose uncertainty.",
+        "Preserve user scope; do not add recruiting, geography, source or study type filters unless requested or explicitly required by a validated definition."
+      ],
+      "validation_rules": [
+          {
+              "rule_id": "BPOR_001",
+              "description": "Retain the external registry identifier.",
+              "mandatory": true,
+              "applies_to": ["record_list"],
+              "validation_type": "required_column",
+              "column": "trialIdentifyingNumber"
+          },
+          {
+              "rule_id": "BPOR_002",
+              "description": "Use deterministic ordering.",
+              "mandatory": true,
+              "applies_to": ["paginated_record_list"],
+              "validation_type": "required_order_by",
+              "column": "idtrial"
+          },
+          {
+              "rule_id": "BPOR_003",
+              "description": "Limit individual record retrieval.",
+              "mandatory": true,
+              "applies_to": ["record_list"],
+              "validation_type": "required_limit",
+              "maximum": 50
+          },
+          {
+              "rule_id": "BPOR_004",
+              "description": "Distinguish textual candidates from verified clinical matches.",
+              "mandatory": true,
+              "applies_to": ["clinical_discovery"],
+              "validation_type": "semantic",
+              "evidence_columns": [
+                  "condition",
+                  "category",
+                  "publicTitle",
+                  "scientificTitle"
+              ]
+          },
+          {
+              "rule_id": "BPOR_005",
+              "description": "Retrieve the candidate count when a total is required.",
+              "mandatory": true,
+              "applies_to": ["record_list_with_total"],
+              "validation_type": "count_query"
+          }
+      ],
+      "primary_key": [],
+      "foreign_keys": [],
+      "columns": [
+        {
+          "name": "idtrial",
+          "description": "Internal study-record identifier.",
+          "semantic_aliases": [
+            "study ID",
+            "internal study ID",
+            "internal trial ID",
+            "internal study identifier",
+            "study record ID"
+          ],
+          "query_guidance": [
+            "Unique and non-null in the validated dataset.",
+            "Use to identify individual study records.",
+            "Use as a stable ordering key for pagination; not an external registry identifier."
+          ]
+        },
+        {
+          "name": "trialIdentifyingNumber",
+          "description": "External registry identifier.",
+          "example_values": [
+            "ISRCTN33951209",
+            "ISRCTN14747952",
+            "ISRCTN63825779",
+            "ISRCTN16478561",
+            "ISRCTN44218911"
+          ],
+          "semantic_aliases": [
+            "trial registration number",
+            "study registration number",
+            "external study identifier",
+            "registry identifier",
+            "trial ID",
+            "registry number",
+            "registration ID"
+          ],
+          "query_guidance": [
+            "Unique and non-null in the validated dataset.",
+            "Use when the user provides an external registry identifier.",
+            "Do not confuse with the internal idtrial identifier.",
+            "COUNT(DISTINCT trialIdentifyingNumber) counts distinct stored registry identifiers.",
+            "Return with study lists for traceability; do not substitute other identifiers without evidence."
+          ]
+        },
+        {
+          "name": "publicTitle",
+          "data_type": "TEXT",
+          "description": "Public-facing study title.",
+          "example_values": [
+            "A comparison of pictures vs. text for the explanation of cancer statistics to the general public",
+            "Pharmacist implementation of a treatment pathway for atrial fibrillation in care home residents",
+            "Yorkshire Enhanced Stop Smoking (YESS)",
+            "Surgical versus conservative treatment of LC1 pelvic fractures in the elderly",
+            "A multicentre, double-blind, randomised, parallel group, placebo-controlled, dose-ranging pilot study of ethyl-eicosapentaenoate (ethyl-EPA) in patien"
+          ],
+          "query_guidance": [
+            "Use for display and supporting relevance; title alone may not establish clinical scope."
+          ],
+          "semantic_aliases": [
+            "public title",
+            "study title",
+            "trial title"
+          ],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "scientificTitle",
+          "data_type": "TEXT",
+          "description": "Scientific or technical study title.",
+          "example_values": [
+            "Trial of Infographics in Northern Ireland",
+            "Pharmacist-led intervention for atrial fibrillation in long-term care.",
+            "Yorkshire Enhanced Stop Smoking (YESS): The effect of adding a personalised smoking cessation intervention to a lung cancer screening programme",
+            "Lateral compression type-1 fracture fixation in the elderly, a randomised controlled trial",
+            "Online acceptance and commitment therapy for family carers of people with dementia: a feasibility study of a new mode of delivery (iACT4CARERS)"
+          ],
+          "query_guidance": [
+            "Use to resolve ambiguous public titles or clinical scope; retain when necessary for verification."
+          ],
+          "semantic_aliases": [
+            "scientific title",
+            "technical title"
+          ],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "acronym",
+          "data_type": "TEXT",
+          "description": "Recorded study acronym.",
+          "example_values": [
+            "TINI",
+            "PIVOTALL",
+            "YESS",
+            "L1FE",
+            "iACT4CARERS"
+          ],
+          "query_guidance": [
+            "Match normalized exact values when identifying a named study; acronyms may be ambiguous."
+          ],
+          "semantic_aliases": [
+            "study acronym",
+            "trial acronym"
+          ],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "sourceName",
+          "data_type": "TEXT",
+          "description": "Recorded contributing registry or source name.",
+          "example_values": [
+            "ISRCTN",
+            "CPMS ",
+            "CT.gov"
+          ],
+          "query_guidance": [
+            "Inspect distinct values; trim whitespace for comparison; source is not sponsor or funder."
+          ],
+          "semantic_aliases": [
+            "registry source",
+            "data source",
+            "source registry"
+          ],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "sourceOfRecordUrl",
+          "data_type": "TEXT",
+          "description": "URL of the source registry record.",
+          "example_values": [
+            "http://isrctn.com/ISRCTN33951209",
+            "http://isrctn.com/ISRCTN14747952",
+            "http://isrctn.com/ISRCTN63825779",
+            "http://isrctn.com/ISRCTN16478561",
+            "http://isrctn.com/ISRCTN44218911"
+          ],
+          "query_guidance": [
+            "Label as registry record link, not trial website; presence does not prove accessibility."
+          ],
+          "semantic_aliases": [
+            "registry link",
+            "source record URL",
+            "study record link"
+          ],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "dateAssigned",
+          "data_type": "TEXT",
+          "description": "Recorded assignment date; exact assignment event requires source confirmation.",
+          "example_values": [
+            "2018-03-05",
+            "2020-10-02",
+            "2018-09-25",
+            "2019-04-08",
+            "2001-07-01"
+          ],
+          "query_guidance": [
+            "Do not substitute for registration, start or enrolment date without confirmed definition.",
+            "Validate date format before SQLite DATE comparisons; distinguish missing or invalid values and use explicit evaluation reference dates when applicable."
+          ],
+          "semantic_aliases": [
+            "date assigned",
+            "assignment date"
+          ],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "lastUpdatedDate",
+          "data_type": "TEXT",
+          "description": "Recorded update date distinct from UKCTG update date.",
+          "example_values": [
+            "2018-10-16",
+            "2024-01-22",
+            "2023-04-17",
+            "2024-03-28",
+            "2007-09-07"
+          ],
+          "query_guidance": [
+            "Use for explicitly requested record updates; confirm source semantics before calling it registry update.",
+            "Validate date format before SQLite DATE comparisons; distinguish missing or invalid values and use explicit evaluation reference dates when applicable."
+          ],
+          "semantic_aliases": [
+            "record update date",
+            "last updated date"
+          ],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "studyDesign",
+          "data_type": "TEXT",
+          "description": "Recorded study design description, potentially free text.",
+          "example_values": [
+            "Single blinded three-armed randomised controlled trial",
+            "Randomized controlled pilot and feasibility study",
+            "Pragmatic parallel-group open-label randomised controlled trial",
+            "Randomised; Both; Design type: Treatment, Device, Surgery, Rehabilitation, Health Economic",
+            "Randomised controlled trial"
+          ],
+          "query_guidance": [
+            "Distinguish positive design descriptions from negation and background; do not equate design with study type."
+          ],
+          "semantic_aliases": [
+            "study design",
+            "trial design",
+            "randomised trial",
+            "randomized trial"
+          ],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "designType",
+          "data_type": "FLOAT",
+          "description": "Numeric design-type field with no supplied code definitions.",
+          "example_values": [],
+          "query_guidance": [
+            "Do not interpret codes or assume populated values without profiling and a codebook."
+          ],
+          "semantic_aliases": [
+            "design type code"
+          ],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "condition",
+          "data_type": "TEXT",
+          "description": "Clinical conditions or health topics associated with a study; may contain free text, multiple conditions, classifications and exclusions.",
+          "example_values": [
+            "Healthcare knowledge (specifically, knowledge of association between cancer and old age)",
+            "Atrial fibrillation",
+            "Tobacco/nicotine dependence",
+            "Lateral compression type-1 pelvic fracture",
+            "Schizophrenia"
+          ],
+          "semantic_aliases": [
+            "clinical condition",
+            "health condition",
+            "medical condition",
+            "disease",
+            "condition investigated",
+            "disease investigated",
+            "studies investigating",
+            "studies investigate",
+            "studies about",
+            "research into",
+            "trials investigating",
+            "trials investigate",
+            "studies on",
+            "research about",
+            "condition of interest"
+          ],
+          "query_guidance": [
+            "Use this column to identify studies associated with a clinical condition.",
+            "A textual mention of a disease does not necessarily mean that the study investigates that disease.",
+            "Consider explicit exclusions and negated clinical classifications.",
+            "Consider the category, publicTitle and scientificTitle columns when determining clinical relevance.",
+            "Distinguish a condition being investigated from a condition mentioned only as background information or an exclusion criterion.",
+            "Do not assume that a simple LIKE predicate guarantees clinical relevance.",
+            "Retain sufficient clinical evidence in the SQL result to allow the Reflection Agent to verify relevance.",
+            "Use positive evidence across condition, category and titles as appropriate. Distinguish negated classifications, excluded populations, background mentions and actual study aims. Prevention may investigate a condition even in people without it. Do not treat a LIKE match as proof; retain supporting evidence and qualify uncertain candidates."
+          ],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "category",
+          "data_type": "TEXT",
+          "description": "Recorded broad clinical or health-topic classification.",
+          "allowed_values": [
+              "cancer",
+              "neurodegeneration",
+              "heart and circulation",
+              "mental health and wellbeing",
+              "chest and breathing issues",
+              "muscles and bones",
+              "infection and parasites",
+              "diabetes",
+              "healthy volunteers",
+              "surgery and anaesthetics",
+              "healthy lifestyle",
+              "reproduction, pregnancy and infants",
+              "digestive system",
+              "brain and nervous system",
+              "blood and immune system",
+              "eye health and vision",
+              "kidney and bladder",
+              "skin and cosmetic health",
+              "genetics",
+              "covid-19",
+              "injuries and emergencies",
+              "children and development",
+              "healthcare and research",
+              "dementia",
+              "liver, pancreas and gall bladder",
+              "hormones and metabolism",
+              "dentistry and oral health",
+              "ear, nose and throat",
+              "women's health",
+              "pain management",
+              "elderly care",
+              "testing drug safety",
+              "men's health",
+              "carers"
+            ],
+            "invalid_values": [
+                "CATEGORISER_BLANK",
+                ""
+            ],
+            "case_sensitive": false,
+            "normalisation_expression": "LOWER(TRIM(category))",
+            "example_values": [
+              "Cancer",
+              "Heart and Circulation",
+              "Healthy Lifestyle",
+              "Muscles and Bones",
+              "Mental Health and Wellbeing"
+            ],
+          "query_guidance": [
+            "Inspect stored categories before filtering; broad categories are not exact disease diagnoses. Use condition and titles for specific disease relevance; do not assume categories are exhaustive or mutually exclusive without validation."
+          ],
+          "semantic_aliases": [
+            "disease category",
+            "clinical category",
+            "health condition category",
+            "disease classification",
+            "therapeutic area",
+            "clinical research area",
+            "health category",
+            "study category",
+            "research category"
+          ],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "participantsInclusionCriteria",
+          "data_type": "TEXT",
+          "description": "Recorded eligibility requirements for inclusion.",
+          "example_values": [
+            "1. Males\n2. Aged 50 years or above\n3. Live in Northern Ireland \n4. Consent to participate\n5. Speak/read English",
+            "1. Aged ?65 years\n2. Diagnosis of AF\n3. Resident in a care home in Liverpool, South Sefton, Southport or Formby",
+            "1. Aged 55 to 80 years\n2. Residing in the newly merged Leeds South & East, Leeds West or Leeds North CCG\n3. Registered as a current or ex-smoker in a ",
+            "Current inclusion criteria as of 26/03/2021:\n1. Aged 60 years or older\n2. LC-1 pelvic fracture arising from a low-energy fall from standing height or ",
+            "1. Written informed consent\n2. Diagnosis of schizophrenia according to Diagnostic and Statistical Manual of Mental Disorders, fourth edition (DSM-IV) "
+          ],
+          "query_guidance": [
+            "Interpret requirements in context; mention of a disease does not establish study focus. Do not guarantee individual eligibility."
+          ],
+          "semantic_aliases": [
+            "inclusion criteria",
+            "eligible participants",
+            "eligibility requirements"
+          ],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "participantsExclusionCriteria",
+          "data_type": "TEXT",
+          "description": "Recorded criteria excluding potential participants.",
+          "example_values": [
+            "1. Females\n2. Males under the age of 50\n3. People who do not speak or read English",
+            "1. Diagnosed with aphasia\n2. Short-stay care home residents (expected stay <6 months)\n3. Receiving end-of-life care\n4. Non-English speaking",
+            "Participants who do not meet the inclusion criteria",
+            "Current inclusion criteria as of 26/03/2021:\n1. Surgery not able to be conducted within 10 days of injury\n2. Surgery is contra-indicated because patie",
+            "Not provided at time of registration"
+          ],
+          "query_guidance": [
+            "A disease mentioned here may be excluded rather than investigated; distinguish missing criteria from no exclusions."
+          ],
+          "semantic_aliases": [
+            "exclusion criteria",
+            "ineligible participants"
+          ],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "participantsSex",
+          "data_type": "TEXT",
+          "description": "Recorded participant sex eligibility classification.",
+          "example_values": [
+            "Male",
+            "Both",
+            "Female",
+            "Not Specified",
+            "Female / Male"
+          ],
+          "query_guidance": [
+            "Inspect distinct values; Both and Female / Male may express combined eligibility; unknown is not unrestricted."
+          ],
+          "semantic_aliases": [
+            "participant sex",
+            "sex eligibility"
+          ],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "participantsAgeRange",
+          "data_type": "TEXT",
+          "description": "Recorded categorical age eligibility description.",
+          "example_values": [
+            "Adult",
+            "Senior",
+            "Adolescent",
+            "Child",
+            "Infant"
+          ],
+          "query_guidance": [
+            "Do not infer exact numeric boundaries from labels without definitions; distinguish eligibility from actual participant ages."
+          ],
+          "semantic_aliases": [
+            "age group",
+            "age range",
+            "participant age group"
+          ],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "participantsMaxAge",
+          "data_type": "FLOAT",
+          "description": "Recorded numeric upper age value; unit and sentinel conventions unverified.",
+          "example_values": [
+            "65.0",
+            "200.0",
+            "18.0",
+            "0.03835616",
+            "50.0"
+          ],
+          "query_guidance": [
+            "Confirm units and sentinel values before numeric comparisons; do not assume 200 means a literal age limit."
+          ],
+          "semantic_aliases": [
+            "maximum age",
+            "upper age limit"
+          ],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "participantsMinAge",
+          "data_type": "FLOAT",
+          "description": "Recorded numeric lower age value; unit conventions unverified.",
+          "example_values": [
+            "18.0",
+            "65.0",
+            "0.0",
+            "0.03835616",
+            "16.0"
+          ],
+          "query_guidance": [
+            "Confirm units and fractional-age encoding; missing values do not imply zero."
+          ],
+          "semantic_aliases": [
+            "minimum age",
+            "lower age limit"
+          ],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "participantsType",
+          "data_type": "TEXT",
+          "description": "Recorded participant population type.",
+          "example_values": [
+            "Patients"
+          ],
+          "query_guidance": [
+            "Inspect stored categories; do not infer healthy volunteers or actual enrolment from missing values."
+          ],
+          "semantic_aliases": [
+            "participant type",
+            "population type"
+          ],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "targetSampleSize",
+          "data_type": "TEXT",
+          "description": "Planned sample-size text, potentially containing ranges and separate UK and overall targets.",
+          "example_values": [
+            "30-60 participants",
+            "Planned Sample Size: 50; UK Sample Size: 50",
+            "1040",
+            "Planned Sample Size: 600; UK Sample Size: 600",
+            "Not provided at time of registration"
+          ],
+          "query_guidance": [
+            "Not actual recruitment. Parse only validated formats; distinguish UK from overall target and ranges from single values; report unparseable records instead of silently casting text to zero."
+          ],
+          "semantic_aliases": [
+            "target sample size",
+            "planned recruitment",
+            "planned sample size",
+            "recruitment target"
+          ],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "firstEnrollmentDate",
+          "data_type": "TEXT",
+          "description": "Recorded first enrolment date; planned versus actual semantics require confirmation.",
+          "example_values": [
+            "2017-07-19",
+            "2020-11-01",
+            "2018-11-05",
+            "2019-08-02",
+            "2000-06-01"
+          ],
+          "query_guidance": [
+            "Do not infer actual recruitment from date presence; distinguish from study start.",
+            "Validate date format before SQLite DATE comparisons; distinguish missing or invalid values and use explicit evaluation reference dates when applicable."
+          ],
+          "semantic_aliases": [
+            "first enrolment date",
+            "first enrollment date",
+            "first participant enrolment"
+          ],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "recruitmentEndDate",
+          "data_type": "TEXT",
+          "description": "Recorded recruitment end date; planned versus actual semantics require confirmation.",
+          "example_values": [
+            "2017-07-31",
+            "2021-11-30",
+            "2021-03-24",
+            "2021-08-13",
+            "2001-06-01"
+          ],
+          "query_guidance": [
+            "Do not infer current recruitment status solely from this date.",
+            "Validate date format before SQLite DATE comparisons; distinguish missing or invalid values and use explicit evaluation reference dates when applicable."
+          ],
+          "semantic_aliases": [
+            "recruitment end date",
+            "recruitment closure date"
+          ],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "trialStartDate",
+          "data_type": "TEXT",
+          "description": "Recorded trial start date.",
+          "example_values": [
+            "2017-04-01",
+            "2019-09-09",
+            "2017-07-01",
+            "2018-10-01",
+            "2000-06-01"
+          ],
+          "query_guidance": [
+            "Distinguish from first enrolment and assignment date; confirm planned versus actual interpretation.",
+            "Validate date format before SQLite DATE comparisons; distinguish missing or invalid values and use explicit evaluation reference dates when applicable."
+          ],
+          "semantic_aliases": [
+            "study start date",
+            "trial start date"
+          ],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "trialEndDate",
+          "data_type": "TEXT",
+          "description": "Recorded trial end date.",
+          "example_values": [
+            "2017-11-30",
+            "2022-05-06",
+            "2022-03-11",
+            "2021-12-09",
+            "2001-06-01"
+          ],
+          "query_guidance": [
+            "Distinguish from recruitment end; do not infer completion solely from date presence.",
+            "Validate date format before SQLite DATE comparisons; distinguish missing or invalid values and use explicit evaluation reference dates when applicable."
+          ],
+          "semantic_aliases": [
+            "study end date",
+            "trial end date"
+          ],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "status",
+          "data_type": "TEXT",
+          "description": "Recorded study recruitment or lifecycle status in the dataset snapshot.",
+          "example_values": [
+            "Not Recruiting",
+            "Recruiting",
+            "Stopped",
+            "Completed"
+          ],
+          "query_guidance": [
+            "Use exact normalized status matching, e.g. LOWER(TRIM(status)) = 'recruiting'; never LIKE '%recruiting%'. Do not infer live or historical status from a snapshot."
+          ],
+          "semantic_aliases": [
+            "study status",
+            "trial status",
+            "recruitment status",
+            "recruiting trials",
+            "recruiting studies",
+            "recruiting",
+            "not recruiting",
+            "completed studies",
+            "stopped studies"
+          ],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "countriesOfRecruitment",
+          "data_type": "TEXT",
+          "description": "Recorded recruitment geography, with semicolon-separated examples.",
+          "example_values": [
+            "Northern Ireland; United Kingdom",
+            "England; United Kingdom",
+            "United Kingdom; England",
+            "England; Scotland; United Kingdom; Wales",
+            "Scotland; United Kingdom"
+          ],
+          "query_guidance": [
+            "Match complete trimmed tokens; distinguish UK and constituent nations according to requested scope; do not count tokens as sites or participants."
+          ],
+          "semantic_aliases": [
+            "recruitment country",
+            "recruitment countries",
+            "recruitment geography",
+            "countries recruiting"
+          ],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "primaryOutcomeMeasures",
+          "data_type": "TEXT",
+          "description": "Recorded primary outcome measure descriptions.",
+          "example_values": [
+            "Knowledge of association between cancer risk and old age is measured using a question ('over the next year, which of these groups of people, if any, d",
+            "1. Care home recruitment rate measured during the 6 month recruitment period from the initial study start date\n2. Participant recruitment rate measure",
+            "7-day point prevalence of smoking cessation validated by exhaled CO at 3 months after the Lung Health Check",
+            "Average patient quality of life over the study time period, assessed by the patient-reported outcome measure, EuroQol 5 Dimensions (5L) utility score ",
+            "Not provided at time of registration"
+          ],
+          "query_guidance": [
+            "A planned measure is not an observed result; distinguish primary from secondary measures."
+          ],
+          "semantic_aliases": [
+            "primary outcome",
+            "primary endpoint"
+          ],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "secondaryOutcomeMeasures",
+          "data_type": "TEXT",
+          "description": "Recorded secondary outcome measure descriptions.",
+          "example_values": [
+            "Metrics such as education, numerical literacy, age, and personal experience of cancer are measured using a 16 item questionnaire containing non-calcul",
+            "1. Generic health-related quality of life (EQ-5D-5L) and disease-specific quality of life (AFEQT) measured at baseline and 6 months\n2. Health-related ",
+            "1. Self-reported continuous smoking cessation at 3 months after  the Lung Health Check\n2. Self-reported continuous cessation at 12 months after the Lu",
+            "1. Physical function measured using Patient Reported Outcome Measures Information System (PROMIS) Lower Extremity Function at baseline, 2 weeks, 6 wee",
+            "Not provided at time of registration"
+          ],
+          "query_guidance": [
+            "A planned measure is not an observed result; do not infer effectiveness."
+          ],
+          "semantic_aliases": [
+            "secondary outcome",
+            "secondary endpoint"
+          ],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "publications",
+          "data_type": "TEXT",
+          "description": "Recorded publication references or links, potentially multiple per study.",
+          "example_values": [
+            "2018 Results article in https://www.ncbi.nlm.nih.gov/pubmed/29938211 results",
+            "2024 Results article in https://pubmed.ncbi.nlm.nih.gov/38229013/ (added 22/01/2024)",
+            "2020 Protocol article in https://pubmed.ncbi.nlm.nih.gov/32912948/ protocol (added 15/09/2020)\n2022 Other publications in https://pubmed.ncbi.nlm.nih.",
+            "2023 Protocol article in https://pubmed.ncbi.nlm.nih.gov/36732808/ (added 06/02/2023)\n2024 Results article in https://doi.org/10.3310/LAPW3412 (added ",
+            "2002 Results article in https://pubmed.ncbi.nlm.nih.gov/11755456/ Results"
+          ],
+          "query_guidance": [
+            "Distinguish protocol from results publications; presence of a reference does not establish findings or publication count."
+          ],
+          "semantic_aliases": [
+            "study publications",
+            "published articles",
+            "publication links"
+          ],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "studySponsoredBy",
+          "data_type": "TEXT",
+          "description": "Recorded study sponsor information.",
+          "example_values": [
+            "Queen's University Belfast",
+            "University of Liverpool",
+            "University of Nottingham",
+            "Barts Health NHS Trust",
+            "Laxdale Ltd (UK)"
+          ],
+          "query_guidance": [
+            "Distinguish sponsor from funder and registry; grouping raw labels counts recorded labels, not necessarily unique organisations."
+          ],
+          "semantic_aliases": [
+            "study sponsor",
+            "trial sponsor",
+            "sponsored by",
+            "sponsor"
+          ],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "studyFundedBy",
+          "data_type": "TEXT",
+          "description": "Recorded funding information, potentially including grant codes.",
+          "example_values": [
+            "Queen's University Belfast",
+            "Wellcome Trust",
+            "Yorkshire Cancer Research",
+            "NIHR Evaluation, Trials and Studies Co-ordinating Centre (NETSCC); Grant Codes: 16/167/57",
+            "Laxdale Ltd (UK)"
+          ],
+          "query_guidance": [
+            "Distinguish funding from sponsorship; do not infer funding amounts or split organisations without validated parsing."
+          ],
+          "semantic_aliases": [
+            "study funder",
+            "funding organisation",
+            "funded by",
+            "funder"
+          ],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "solrIndexed",
+          "data_type": "BIGINT",
+          "description": "Numeric indexing-related field; exact code semantics unverified.",
+          "example_values": [
+            "1"
+          ],
+          "query_guidance": [
+            "Do not infer public visibility or recruitment status from this field without a codebook."
+          ],
+          "semantic_aliases": [
+            "indexing flag"
+          ],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "summary",
+          "data_type": "TEXT",
+          "description": "Recorded narrative study summary.",
+          "example_values": [
+            "Background and study aims\nPublic awareness of the link between cancer risk and getting older is low. In the United Kingdom, Canada, and Australia, les",
+            "Background and study aims\nA team of researchers (a cardiologist, geriatrician, health psychologist and two pharmacists) at the University of Liverpool",
+            "Background and study aims\nThere is currently no standard of ‘usual care’ for offering smoking cessation (help to stop smoking) within lung cancer scre",
+            "Background and study aims\nLateral Compression type-1 (LC-1) pelvic fractures occur when older adults with weak bones fall onto their side. Researchers",
+            "Not provided at time of registration"
+          ],
+          "query_guidance": [
+            "Use aims and objectives to resolve relevance; distinguish background mentions from investigated concepts. Retrieve only when necessary; preserve evidence needed for verification."
+          ],
+          "semantic_aliases": [
+            "study summary",
+            "study aims",
+            "study objectives",
+            "study background"
+          ],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "trialXmlId",
+          "data_type": "FLOAT",
+          "description": "Numeric XML-related identifier field; source semantics unverified.",
+          "example_values": [],
+          "query_guidance": [
+            "Do not substitute for registry or internal study identifier without validated mapping."
+          ],
+          "semantic_aliases": [
+            "XML trial ID"
+          ],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "phase",
+          "data_type": "TEXT",
+          "description": "Recorded clinical trial phase label.",
+          "example_values": [
+            "Not Specified",
+            "Phase II",
+            "Phase I/II",
+            "Not Applicable",
+            "Phase IV"
+          ],
+          "query_guidance": [
+            "Inspect distinct values; distinguish combined phases from single phases and Not Applicable from unknown."
+          ],
+          "semantic_aliases": [
+            "trial phase",
+            "clinical phase",
+            "phase of trial"
+          ],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "studyType",
+          "data_type": "TEXT",
+          "description": "Recorded study type classification.",
+          "example_values": [
+            "Interventional",
+            "Observational",
+            "Other",
+            "Not Specified",
+            "Observational and Interventional"
+          ],
+          "query_guidance": [
+            "Use normalized stored labels; combined types require explicit inclusion policy; do not equate study type with design or phase."
+          ],
+          "semantic_aliases": [
+            "study type",
+            "trial type",
+            "observational study",
+            "interventional study"
+          ],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "eudraCTNumber",
+          "data_type": "TEXT",
+          "description": "Recorded EudraCT identifier.",
+          "example_values": [
+            "Nil known",
+            "2017-001248-36",
+            "2022-000485-18",
+            "2015-004508-49",
+            "2007-007156-33"
+          ],
+          "query_guidance": [
+            "Treat Nil known as a placeholder rather than an identifier; preserve formatting."
+          ],
+          "semantic_aliases": [
+            "EudraCT number",
+            "EudraCT identifier"
+          ],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "otherStudyIdNumbers",
+          "data_type": "TEXT",
+          "description": "Other recorded identifiers and references, potentially multiple per record.",
+          "example_values": [
+            "17.27V3",
+            "CPMS 45912, Wellcome Trust Grant Code: 204822/Z/16/Z, IRAS 273359",
+            "18046; CPMS 39918",
+            "CPMS 41261, IRAS 263397",
+            "LA.01.01.0001"
+          ],
+          "query_guidance": [
+            "Match identifier type and complete identifier; do not assume all tokens are registry IDs or unique."
+          ],
+          "semantic_aliases": [
+            "other study identifiers",
+            "IRAS number",
+            "CPMS number",
+            "grant code"
+          ],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "resultReport",
+          "data_type": "TEXT",
+          "description": "Recorded results-report references or links.",
+          "example_values": [
+            "Basic results in https://clinicaltrials.gov/ct2/show/results/NCT00649961",
+            "Basic results see attached file ISRCTN17942821_BasicResults_23Oct2018.pdf (added 23/10/2018)",
+            "Basic results in https://www.clinicaltrialsregister.eu/ctr-search/trial/2012-000801-64/results (added 21/06/2019)",
+            "Basic results see attached file ISRCTN15458851_BasicResults.pdf (added 12/05/2023)",
+            "Basic results see attached file ISRCTN69836939_BasicResults_28Apr2017.pdf (added 05/05/2017)\nBasic results in https://www.clinicaltrials.gov/ct2/show/"
+          ],
+          "query_guidance": [
+            "Presence indicates recorded reference, not verified findings or effectiveness; distinguish missing reference from absence of results."
+          ],
+          "semantic_aliases": [
+            "results report",
+            "study results link",
+            "basic results"
+          ],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "portfolioSummary",
+          "data_type": "FLOAT",
+          "description": "Numeric field named portfolioSummary; meaning unverified and no examples supplied.",
+          "example_values": [],
+          "query_guidance": [
+            "Do not infer portfolio membership or narrative summary without source definition."
+          ],
+          "semantic_aliases": [
+            "portfolio summary field"
+          ],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "sourceTrialId",
+          "data_type": "TEXT",
+          "description": "Recorded source-system trial identifier.",
+          "example_values": [
+            "ISRCTN33951209",
+            "ISRCTN14747952",
+            "ISRCTN63825779",
+            "ISRCTN16478561",
+            "ISRCTN44218911"
+          ],
+          "query_guidance": [
+            "Do not assume global uniqueness or equivalence to trialIdentifyingNumber without validation."
+          ],
+          "semantic_aliases": [
+            "source trial ID",
+            "source system identifier"
+          ],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "createdDateUKCTG",
+          "data_type": "FLOAT",
+          "description": "Field named UKCTG creation date stored as FLOAT; encoding unverified.",
+          "example_values": [],
+          "query_guidance": [
+            "Do not convert or compare as a date until encoding and populated values are confirmed."
+          ],
+          "semantic_aliases": [
+            "UKCTG creation date"
+          ],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "lastUpdatedDateUKCTG",
+          "data_type": "TEXT",
+          "description": "Recorded UKCTG last-update date.",
+          "example_values": [
+            "2024-01-30",
+            "2024-04-02",
+            "2024-08-20",
+            "2024-05-21",
+            "2024-03-12"
+          ],
+          "query_guidance": [
+            "Use for UKCTG staleness questions; compare valid dates to explicit reference date and requested interval; missing or invalid dates are unknown, not automatically stale.",
+            "Validate date format before SQLite DATE comparisons; distinguish missing or invalid values and use explicit evaluation reference dates when applicable."
+          ],
+          "semantic_aliases": [
+            "UKCTG update date",
+            "last updated date UKCTG",
+            "UKCTG last updated date",
+            "stale trials",
+            "stale records"
+          ],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "trialWebsite",
+          "data_type": "TEXT",
+          "description": "Recorded study-specific website URL.",
+          "example_values": [
+            "https://www.york.ac.uk/healthsciences/research/trials/research/trials/l1",
+            "https://iact4carers.com",
+            "http://www.pentatrials.org/home.htm",
+            "http://www.cardiff.ac.uk/centre-for-trials-research/research/studies-and-trials/view/abacus",
+            "http://bit.ly/thegetmovingstudy"
+          ],
+          "query_guidance": [
+            "Distinguish from sourceOfRecordUrl; for presence check non-null nonblank values and validated placeholders; presence does not establish accessibility."
+          ],
+          "semantic_aliases": [
+            "trial website",
+            "study website",
+            "website provided",
+            "trial website availability"
+          ],
+          "nullable": true,
+          "primary_key_position": 0
+        }
+      ]
+    }
+  ],
+  "relationships": []
+}

@@ -1,0 +1,489 @@
+{
+  "benchmark_name": "BPoR & CPMS RAG Evaluation Dataset",
+  "generated_date": "2026-11-26",
+  "domains": {
+    "BPOR": {
+      "primary_table": "studyBPoR",
+      "inferred_columns": [
+        "trialIdentifyingNumber",
+        "publicTitle",
+        "scientificTitle",
+        "acronym",
+        "condition",
+        "category",
+        "studyType",
+        "phase",
+        "status",
+        "sourceName",
+        "trialStartDate",
+        "recruitmentEndDate",
+        "trialEndDate",
+        "studyFundedBy",
+        "studySponsoredBy",
+        "eudraCTNumber",
+        "otherStudyIdNumbers",
+        "participantsSex",
+        "participantsMinAge",
+        "participantsMaxAge",
+        "participantsAgeRange",
+        "participantsInclusionCriteria",
+        "participantsExclusionCriteria",
+        "participantsType",
+        "targetSampleSize",
+        "recruitmentCountries",
+        "recruitmentLocations",
+        "primaryOutcomeMeasures",
+        "secondaryOutcomeMeasures",
+        "summary",
+        "trialWebsite",
+        "publications",
+        "resultReport"
+      ],
+      "questions": [
+        {
+          "id": "BPOR-S-01",
+          "difficulty": "Simple",
+          "question": "What is the title of study ISRCTN33966032 in BPoR?",
+          "ground_truth_sql": "SELECT publicTitle FROM studyBPoR WHERE trialIdentifyingNumber = 'ISRCTN33966032';",
+          "sql_source": "user_provided_fixed_quote"
+        },
+        {
+          "id": "BPOR-S-02",
+          "difficulty": "Simple",
+          "question": "What condition is study ISRCTN53507177 investigating in BPoR?",
+          "ground_truth_sql": "SELECT condition FROM studyBPoR WHERE trialIdentifyingNumber = 'ISRCTN53507177';",
+          "sql_source": "user_provided_fixed_quote"
+        },
+        {
+          "id": "BPOR-S-03",
+          "difficulty": "Simple",
+          "question": "Who funded the study ISRCTN53507177 in BPoR?",
+          "ground_truth_sql": "SELECT studyFundedBy FROM studyBPoR WHERE trialIdentifyingNumber = 'ISRCTN53507177';",
+          "sql_source": "generated"
+        },
+        {
+          "id": "BPOR-S-04",
+          "difficulty": "Simple",
+          "question": "What studies investigate diabetes in BPoR ?",
+          "ground_truth_sql": "SELECT trialIdentifyingNumber, publicTitle, condition FROM studyBPoR WHERE condition LIKE '%diabetes%' OR publicTitle LIKE '%diabetes%';",
+          "sql_source": "generated"
+        },
+        {
+          "id": "BPOR-S-05",
+          "difficulty": "Simple",
+          "question": "How many studies in BPoR investigate depression?",
+          "ground_truth_sql": "SELECT COUNT(DISTINCT trialIdentifyingNumber) AS study_count FROM studyBPoR WHERE LOWER(condition) LIKE '%depression%' OR LOWER(publicTitle) LIKE '%depression%';",
+          "sql_source": "generated"
+        },
+        {
+          "id": "BPOR-S-06",
+          "difficulty": "Simple",
+          "question": "Which studies in BPoR are recruiting participants?",
+          "ground_truth_sql": "SELECT trialIdentifyingNumber, publicTitle FROM studyBPoR WHERE status = 'Recruiting';",
+          "sql_source": "generated"
+        },
+        {
+          "id": "BPOR-S-07",
+          "difficulty": "Simple",
+          "question": "How many studies in BPoR involve older adults?",
+          "ground_truth_sql": "SELECT COUNT(DISTINCT trialIdentifyingNumber) AS study_count FROM studyBPoR WHERE LOWER(participantsAgeRange) LIKE '%senior%' OR LOWER(participantsAgeRange) LIKE '%older%' OR participantsMinAge >= 60;",
+          "sql_source": "generated"
+        },
+        {
+          "id": "BPOR-S-08",
+          "difficulty": "Simple",
+          "question": "How many studies in BPoR are funded by NIHR?",
+          "ground_truth_sql": "SELECT COUNT(DISTINCT trialIdentifyingNumber) AS nihr_funded_studies FROM studyBPoR WHERE studyFundedBy LIKE '%NIHR%' OR studyFundedBy LIKE '%National Institute for Health and Care Research%';",
+          "sql_source": "generated"
+        },
+        {
+          "id": "BPOR-S-09",
+          "difficulty": "Simple",
+          "question": "Are there recruiting asthma studies in BPoR?",
+          "ground_truth_sql": "SELECT trialIdentifyingNumber, publicTitle, condition, status FROM studyBPoR WHERE status = 'Recruiting' AND (condition LIKE '%asthma%' OR publicTitle LIKE '%asthma%');",
+          "sql_source": "generated"
+        },
+        {
+          "id": "BPOR-S-10",
+          "difficulty": "Simple",
+          "question": "What condition is study ISRCTN11223344 investigating in BPoR?",
+          "ground_truth_sql": "SELECT condition FROM studyBPoR WHERE trialIdentifyingNumber = 'ISRCTN11223344';",
+          "sql_source": "generated"
+        },
+        {
+          "id": "BPOR-M-01",
+          "difficulty": "Medium",
+          "question": "How many interventional trials in the 'Cancer' category started between January 1, 2018, and December 31, 2022, and what is their breakdown by recruitment status in BPoR?",
+          "ground_truth_sql": "SELECT status, COUNT(*) AS trial_count FROM studyBPoR WHERE studyType LIKE '%Interventional%' AND category = 'Cancer' AND trialStartDate BETWEEN '2018-01-01' AND '2022-12-31' GROUP BY status ORDER BY trial_count DESC;",
+          "sql_source": "generated"
+        },
+        {
+          "id": "BPOR-M-02",
+          "difficulty": "Medium",
+          "question": "Which currently recruiting studies for 'Atrial fibrillation' accept participants aged 75 and older in BPoR?",
+          "ground_truth_sql": "SELECT trialIdentifyingNumber, publicTitle, participantsMinAge, participantsMaxAge FROM studyBPoR WHERE status = 'Recruiting' AND (LOWER(condition) LIKE '%atrial fibrillation%' OR LOWER(publicTitle) LIKE '%atrial fibrillation%') AND participantsMinAge >= 75 ORDER BY idtrial;",
+          "sql_source": "generated"
+        },
+        {
+          "id": "BPOR-M-03",
+          "difficulty": "Medium",
+          "question": "List the acronyms and public titles of trials recruiting across both Scotland and Wales that are funded by NIHR from BPoR.",
+          "ground_truth_sql": "SELECT acronym, publicTitle FROM studyBPoR WHERE status = 'Recruiting' AND recruitmentCountries LIKE '%Scotland%' AND recruitmentCountries LIKE '%Wales%' AND (studyFundedBy LIKE '%NIHR%' OR studyFundedBy LIKE '%National Institute for Health%');",
+          "sql_source": "generated"
+        },
+        {
+          "id": "BPOR-M-04",
+          "difficulty": "Medium",
+          "question": "Provide the scientific title, trial identifying number, and trial website for the 'YESS' and 'L1FE' studies in BPoR, along with a brief overview of their study aims .",
+          "ground_truth_sql": "SELECT acronym, trialIdentifyingNumber, scientificTitle, trialWebsite, summary FROM studyBPoR WHERE acronym IN ('YESS', 'L1FE');",
+          "sql_source": "generated"
+        },
+        {
+          "id": "BPOR-M-05",
+          "difficulty": "Medium",
+          "question": "Identify stale 'Recruiting' trials in BPoR whose lastUpdatedDateUKCTG has not been updated in over 18 months relative to November 26, 2026",
+          "ground_truth_sql": "SELECT trialIdentifyingNumber, publicTitle, status, lastUpdatedDateUKCTG FROM studyBPoR WHERE status = 'Recruiting' AND DATE(lastUpdatedDateUKCTG) <  DATE('2026-11-26', '-18 months') ORDER BY DATE(lastUpdatedDateUKCTG) ASC, idtrial ASC;",
+          "sql_source": "generated"
+        },
+        {
+          "id": "BPOR-M-06",
+          "difficulty": "Medium",
+          "question": "Find all trials that have a valid EudraCT number (excluding 'Nil known') and also list an IRAS ID in their other study ID numbers, returning their public title and phase in BPoR.",
+          "ground_truth_sql": "SELECT trialIdentifyingNumber, publicTitle, phase, eudraCTNumber, otherStudyIdNumbers FROM studyBPoR WHERE eudraCTNumber IS NOT NULL AND TRIM(eudraCTNumber) <> '' AND eudraCTNumber NOT LIKE 'Nil known' AND otherStudyIdNumbers LIKE '%IRAS%';",
+          "sql_source": "generated"
+        },
+        {
+          "id": "BPOR-M-07",
+          "difficulty": "Medium",
+          "question": "Which studies target infants or children with a minimum age under 1 year, and what are their primary outcome measures in BPoR?",
+          "ground_truth_sql": "SELECT trialIdentifyingNumber, publicTitle, participantsMinAge, participantsAgeRange, primaryOutcomeMeasures FROM studyBPoR WHERE (participantsMinAge < 1 OR participantsAgeRange LIKE '%Child%' OR participantsAgeRange LIKE '%Infant%');",
+          "sql_source": "generated"
+        },
+        {
+          "id": "BPOR-M-08",
+          "difficulty": "Medium",
+          "question": "How many 'Stopped' trials in BPoR had the exact same organization listed as both sponsor and funder, and what conditions were they investigating?",
+          "ground_truth_sql": "SELECT condition, COUNT(*) AS stopped_trial_count FROM studyBPoR WHERE status = 'Stopped' AND studySponsoredBy IS NOT NULL AND TRIM(LOWER(studySponsoredBy)) = TRIM(LOWER(studyFundedBy)) GROUP BY condition ORDER BY stopped_trial_count DESC;",
+          "sql_source": "generated"
+        },
+        {
+          "id": "BPOR-M-09",
+          "difficulty": "Medium",
+          "question": "Among trials in the 'Heart and Circulation' category, which ones explicitly measure quality of life using EQ-5D as a secondary outcome, and at what timepoints in BPoR?",
+          "ground_truth_sql": "SELECT trialIdentifyingNumber, publicTitle, secondaryOutcomeMeasures FROM studyBPoR WHERE category = 'Heart and Circulation' AND secondaryOutcomeMeasures LIKE '%EQ-5D%';",
+          "sql_source": "generated"
+        },
+        {
+          "id": "BPOR-M-10",
+          "difficulty": "Medium",
+          "question": "#Which trials recruiting in England restrict participant inclusion to specific cities, NHS trusts, or local clinical commissioning groups (CCGs)?",
+          "ground_truth_sql": "SELECT trialIdentifyingNumber, publicTitle, recruitmentLocations, participantsInclusionCriteria FROM studyBPoR WHERE status = 'Recruiting' AND recruitmentCountries LIKE '%England%' AND (participantsInclusionCriteria LIKE '%NHS Trust%' OR participantsInclusionCriteria LIKE '%CCG%' OR participantsInclusionCriteria LIKE '%Clinical Commissioning Group%' OR participantsInclusionCriteria LIKE '%resident in%' OR participantsInclusionCriteria LIKE '%living in%');",
+          "sql_source": "generated"
+        },
+        {
+          "id": "BPOR-C-01",
+          "difficulty": "Complex",
+          "question": "Identify trials in BPoR where participantsSex is listed as 'Both' or 'Female / Male', yet participantsInclusionCriteria or participantsExclusionCriteria explicitly restricts enrollment to a single biological sex (e.g., excluding females or requiring males only).",
+          "ground_truth_sql": "SELECT trialIdentifyingNumber, publicTitle, participantsSex, participantsInclusionCriteria, participantsExclusionCriteria FROM studyBPoR WHERE participantsSex IN ('Both', 'Female / Male') AND ((LOWER(participantsInclusionCriteria) LIKE '%males only%' OR LOWER(participantsInclusionCriteria) LIKE '%females only%' OR LOWER(participantsInclusionCriteria) LIKE '%men only%' OR LOWER(participantsInclusionCriteria) LIKE '%women only%' OR LOWER(participantsInclusionCriteria) LIKE '%biological sex: male%' OR LOWER(participantsInclusionCriteria) LIKE '%biological sex: female%') OR (LOWER(participantsExclusionCriteria) LIKE '%exclude all males%' OR LOWER(participantsExclusionCriteria) LIKE '%exclude all females%' OR LOWER(participantsExclusionCriteria) LIKE '%male participants excluded%' OR LOWER(participantsExclusionCriteria) LIKE '%female participants excluded%'));",
+          "sql_source": "generated"
+        },
+        {
+          "id": "BPOR-C-02",
+          "difficulty": "Complex",
+          "question": "For completed trials that started after 2015, calculate the median time elapsed (in days) from trialStartDate to recruitmentEndDate, and compare that against the median lag from trialEndDate to the earliest publication date embedded inside publications in BPoR.",
+          "ground_truth_sql": "WITH RECURSIVE eligible AS (\n SELECT trialIdentifyingNumber, trialStartDate, recruitmentEndDate, trialEndDate, publications FROM studyBPoR\n WHERE status = 'Completed' AND DATE(trialStartDate) > '2015-12-31'\n), scan AS (\n SELECT trialIdentifyingNumber, publications, 1 AS pos FROM eligible WHERE LENGTH(publications) >= 10\n UNION ALL SELECT trialIdentifyingNumber, publications, pos+1 FROM scan WHERE pos+10 <= LENGTH(publications)\n), candidates AS (\n SELECT trialIdentifyingNumber, SUBSTR(publications,pos,10) AS dt FROM scan\n WHERE SUBSTR(publications,pos,10) GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'\n), earliest AS (\n SELECT trialIdentifyingNumber, MIN(dt) AS publication_date FROM candidates WHERE DATE(dt,'+0 days') = dt GROUP BY trialIdentifyingNumber\n), durations AS (\n SELECT JULIANDAY(e.recruitmentEndDate)-JULIANDAY(e.trialStartDate) AS recruitment_days,\n JULIANDAY(p.publication_date)-JULIANDAY(e.trialEndDate) AS pub_lag_days\n FROM eligible e LEFT JOIN earliest p USING(trialIdentifyingNumber)\n), values_long AS (\n SELECT 'recruitment' AS metric, recruitment_days AS val FROM durations WHERE recruitment_days IS NOT NULL\n UNION ALL SELECT 'publication', pub_lag_days FROM durations WHERE pub_lag_days IS NOT NULL\n), ranked AS (\n SELECT metric,val,ROW_NUMBER() OVER(PARTITION BY metric ORDER BY val) AS rn,COUNT(*) OVER(PARTITION BY metric) AS n FROM values_long\n)\nSELECT AVG(CASE WHEN metric='recruitment' THEN val END) AS median_recruitment_days,\n AVG(CASE WHEN metric='publication' THEN val END) AS median_publication_lag_days\nFROM ranked WHERE rn IN ((n+1)/2,(n+2)/2);",
+          "sql_source": "generated"
+        },
+        {
+          "id": "BPOR-C-03",
+          "difficulty": "Complex",
+          "question": "Detect potential duplicate or cross-registered trials across different sourceName registries (e.g., ISRCTN vs. CT.gov) by matching shared eudraCTNumber, CPMS/IRAS codes in otherStudyIdNumbers, or identical acronym and trialStartDate, and report any conflicting status values between the paired records in BPoR.",
+          "ground_truth_sql": "SELECT a.trialIdentifyingNumber AS id_1, a.sourceName AS source_1, a.status AS status_1, b.trialIdentifyingNumber AS id_2, b.sourceName AS source_2, b.status AS status_2, a.acronym, a.eudraCTNumber FROM studyBPoR a JOIN studyBPoR b ON a.trialIdentifyingNumber < b.trialIdentifyingNumber AND TRIM(a.sourceName) <> TRIM(b.sourceName) WHERE ((a.eudraCTNumber IS NOT NULL AND a.eudraCTNumber NOT LIKE 'Nil known' AND a.eudraCTNumber = b.eudraCTNumber) OR (a.acronym IS NOT NULL AND a.acronym <> '' AND a.acronym = b.acronym AND a.trialStartDate = b.trialStartDate)) AND a.status <> b.status;",
+          "sql_source": "generated"
+        },
+        {
+          "id": "BPOR-C-04",
+          "difficulty": "Complex",
+          "question": "For 'Cancer' or 'Healthy Lifestyle' trials evaluating behavioral or educational interventions, compare how frequently patient-reported outcome measures (PROMs/questionnaires) are used as primaryOutcomeMeasures versus secondaryOutcomeMeasures, citing specific instruments used in BPoR.",
+          "ground_truth_sql": "SELECT category, COUNT(*) AS total_behavioral_trials, SUM(CASE WHEN (LOWER(primaryOutcomeMeasures) LIKE '%questionnaire%' OR LOWER(primaryOutcomeMeasures) LIKE '%scale%' OR LOWER(primaryOutcomeMeasures) LIKE '%inventory%' OR LOWER(primaryOutcomeMeasures) LIKE '%survey%' OR LOWER(primaryOutcomeMeasures) LIKE '%prom%' OR LOWER(primaryOutcomeMeasures) LIKE '%eq-5d%' OR LOWER(primaryOutcomeMeasures) LIKE '%eortc%' OR LOWER(primaryOutcomeMeasures) LIKE '%sf-36%' OR LOWER(primaryOutcomeMeasures) LIKE '%hads%' OR LOWER(primaryOutcomeMeasures) LIKE '%phq-9%' OR LOWER(primaryOutcomeMeasures) LIKE '%gad-7%') THEN 1 ELSE 0 END) AS primary_prom_count, SUM(CASE WHEN (LOWER(secondaryOutcomeMeasures) LIKE '%questionnaire%' OR LOWER(secondaryOutcomeMeasures) LIKE '%scale%' OR LOWER(secondaryOutcomeMeasures) LIKE '%inventory%' OR LOWER(secondaryOutcomeMeasures) LIKE '%survey%' OR LOWER(secondaryOutcomeMeasures) LIKE '%prom%' OR LOWER(secondaryOutcomeMeasures) LIKE '%eq-5d%' OR LOWER(secondaryOutcomeMeasures) LIKE '%eortc%' OR LOWER(secondaryOutcomeMeasures) LIKE '%sf-36%' OR LOWER(secondaryOutcomeMeasures) LIKE '%hads%' OR LOWER(secondaryOutcomeMeasures) LIKE '%phq-9%' OR LOWER(secondaryOutcomeMeasures) LIKE '%gad-7%') THEN 1 ELSE 0 END) AS secondary_prom_count FROM studyBPoR WHERE category IN ('Cancer', 'Healthy Lifestyle') AND (studyType LIKE '%Behavioral%' OR (LOWER(summary) LIKE '%behavioural%' OR LOWER(summary) LIKE '%behavioral%' OR LOWER(summary) LIKE '%educational%' OR LOWER(summary) LIKE '%counselling%' OR LOWER(summary) LIKE '%coaching%')) GROUP BY category;",
+          "sql_source": "generated"
+        },
+        {
+          "id": "BPOR-C-05",
+          "difficulty": "Complex",
+          "question": "Identify trials marked as 'Completed' more than 24 months ago that have neither a 'Results article' in publications nor an attached file/URL in resultReport, stratified by studySponsoredBy (for sponsors with at least 3 completed trials) BPoR.",
+          "ground_truth_sql": "WITH sponsor_stats AS (SELECT studySponsoredBy, COUNT(*) AS total_completed, SUM(CASE WHEN DATE(trialEndDate) < DATE('2026-11-26', '-24 months') AND (publications IS NULL OR publications NOT LIKE '%Results article%') AND (resultReport IS NULL OR TRIM(resultReport) = '') THEN 1 ELSE 0 END) AS overdue_unreported_count FROM studyBPoR WHERE status = 'Completed' AND studySponsoredBy IS NOT NULL GROUP BY studySponsoredBy) SELECT studySponsoredBy, total_completed, overdue_unreported_count FROM sponsor_stats WHERE total_completed >= 3 AND overdue_unreported_count > 0 ORDER BY overdue_unreported_count DESC;",
+          "sql_source": "generated"
+        },
+        {
+          "id": "BPOR-C-06",
+          "difficulty": "Complex",
+          "question": "Extract all trials from BPoR that explicitly list a grant code in studyFundedBy or otherStudyIdNumbers (e.g., NIHR NETSCC or Wellcome Trust grant codes), group them by funder, and report the percentage that have produced either a published protocol or results article.",
+          "ground_truth_sql": "SELECT studyFundedBy AS funder, COUNT(*) AS grant_coded_trials, ROUND(100.0 * SUM(CASE WHEN (LOWER(publications) LIKE '%protocol%' OR LOWER(publications) LIKE '%results article%') THEN 1 ELSE 0 END) / COUNT(*), 2) AS pct_with_protocol_or_results FROM studyBPoR WHERE (LOWER(studyFundedBy) GLOB '*nihr[0-9][0-9][0-9][0-9][0-9][0-9]*' OR LOWER(studyFundedBy) GLOB '*[0-9][0-9]/[0-9][0-9]/[0-9][0-9]*' OR LOWER(studyFundedBy) GLOB '*[0-9][0-9]/[0-9][0-9]/[0-9][0-9][0-9]*' OR LOWER(studyFundedBy) GLOB '*[0-9][0-9]/[0-9][0-9][0-9]/[0-9][0-9]*' OR LOWER(studyFundedBy) GLOB '*[0-9][0-9]/[0-9][0-9][0-9]/[0-9][0-9][0-9]*' OR LOWER(studyFundedBy) GLOB '*wt[0-9]*' OR LOWER(studyFundedBy) GLOB '*grant*') OR (LOWER(otherStudyIdNumbers) GLOB '*nihr[0-9][0-9][0-9][0-9][0-9][0-9]*' OR LOWER(otherStudyIdNumbers) GLOB '*[0-9][0-9]/[0-9][0-9]/[0-9][0-9]*' OR LOWER(otherStudyIdNumbers) GLOB '*[0-9][0-9]/[0-9][0-9]/[0-9][0-9][0-9]*' OR LOWER(otherStudyIdNumbers) GLOB '*[0-9][0-9]/[0-9][0-9][0-9]/[0-9][0-9]*' OR LOWER(otherStudyIdNumbers) GLOB '*[0-9][0-9]/[0-9][0-9][0-9]/[0-9][0-9][0-9]*' OR LOWER(otherStudyIdNumbers) GLOB '*netscc*') GROUP BY studyFundedBy ORDER BY grant_coded_trials DESC;",
+          "sql_source": "generated"
+        },
+        {
+          "id": "BPOR-C-07",
+          "difficulty": "Complex",
+          "question": "Identify trials where participantsType is not 'Patients' (or where participantsInclusionCriteria and summary indicate healthy volunteers, family carers, or healthcare professionals are the primary subjects), and compare their median targetSampleSize and studyType distribution against patient-enrolled studies.",
+          "ground_truth_sql": "WITH cohort_classified AS (\n SELECT CASE WHEN (participantsType IS NOT NULL AND participantsType <> 'Patients') OR (LOWER(participantsInclusionCriteria) LIKE '%healthy volunteers%' OR LOWER(participantsInclusionCriteria) LIKE '%family carers%' OR LOWER(participantsInclusionCriteria) LIKE '%caregivers%' OR LOWER(participantsInclusionCriteria) LIKE '%healthcare professionals%' OR LOWER(participantsInclusionCriteria) LIKE '%clinicians%' OR LOWER(participantsInclusionCriteria) LIKE '%nurses%' OR LOWER(participantsInclusionCriteria) LIKE '%gps%') THEN 'Non-Patient Subjects' ELSE 'Patient Subjects' END AS subject_group, studyType,\n CASE WHEN TRIM(CAST(targetSampleSize AS TEXT)) <> '' AND TRIM(CAST(targetSampleSize AS TEXT)) NOT GLOB '*[^0-9]*' THEN CAST(targetSampleSize AS INTEGER) END AS sample_size FROM studyBPoR\n), totals AS (\n SELECT subject_group, studyType, COUNT(*) AS trial_count FROM cohort_classified GROUP BY subject_group,studyType\n), ranked AS (\n SELECT subject_group,studyType,sample_size,ROW_NUMBER() OVER(PARTITION BY subject_group,studyType ORDER BY sample_size) AS rn,COUNT(*) OVER(PARTITION BY subject_group,studyType) AS n FROM cohort_classified WHERE sample_size IS NOT NULL\n), medians AS (\n SELECT subject_group,studyType,AVG(sample_size) AS median_target_sample_size FROM ranked WHERE rn IN ((n+1)/2,(n+2)/2) GROUP BY subject_group,studyType\n) SELECT t.subject_group,t.studyType,t.trial_count,m.median_target_sample_size FROM totals t LEFT JOIN medians m ON t.subject_group=m.subject_group AND t.studyType IS m.studyType ORDER BY t.subject_group,t.trial_count DESC;",
+          "sql_source": "generated"
+        },
+        {
+          "id": "BPOR-C-08",
+          "difficulty": "Complex",
+          "question": "Find trials with a non-null acronym where the acronym letters cannot be sequentially matched to words in either publicTitle or scientificTitle, and list their trialIdentifyingNumber, acronym, and both titles.",
+          "ground_truth_sql": "SELECT trialIdentifyingNumber, acronym, publicTitle, scientificTitle FROM studyBPoR WHERE acronym IS NOT NULL AND TRIM(acronym) <> '' AND SUBSTR(UPPER(TRIM(acronym)), 1) <> SUBSTR(UPPER(TRIM(publicTitle)), 1) AND SUBSTR(UPPER(TRIM(acronym)), 1) <> SUBSTR(UPPER(TRIM(scientificTitle)), 1) AND publicTitle NOT LIKE '%' || TRIM(acronym) || '%' AND scientificTitle NOT LIKE '%' || TRIM(acronym) || '%';",
+          "sql_source": "generated"
+        },
+        {
+          "id": "BPOR-C-09",
+          "difficulty": "Complex",
+          "question": "Compare trials where sourceName is 'CPMS' (accounting for trailing whitespace) against ISRCTN/CT.gov trials that reference a CPMS identifier inside otherStudyIdNumbers, highlighting differences in status distribution and resultReport availability.",
+          "ground_truth_sql": "SELECT CASE WHEN TRIM(sourceName) = 'CPMS' THEN 'Direct CPMS Record' WHEN TRIM(sourceName) IN ('ISRCTN', 'ClinicalTrials.gov', 'CT.gov') AND otherStudyIdNumbers LIKE '%CPMS%' THEN 'Cross-Referenced Registry Record' END AS record_cohort, status, COUNT(*) AS trial_count, SUM(CASE WHEN resultReport IS NOT NULL AND TRIM(resultReport) <> '' THEN 1 ELSE 0 END) AS with_result_report FROM studyBPoR WHERE TRIM(sourceName) = 'CPMS' OR (TRIM(sourceName) IN ('ISRCTN', 'ClinicalTrials.gov', 'CT.gov') AND otherStudyIdNumbers LIKE '%CPMS%') GROUP BY record_cohort, status ORDER BY record_cohort, trial_count DESC;",
+          "sql_source": "generated"
+        },
+        {
+          "id": "BPOR-C-10",
+          "difficulty": "Complex",
+          "question": "Compare trials restricted exclusively to older adults (participantsMinAge >= 60 or participantsAgeRange = 'Senior') against general adult trials (participantsMinAge between 18 and 59) across all category values, highlighting categories with the lowest geriatric trial representation.",
+          "ground_truth_sql": "SELECT category, SUM(CASE WHEN participantsMinAge >= 60 OR participantsAgeRange = 'Senior' THEN 1 ELSE 0 END) AS older_adult_only_trials, SUM(CASE WHEN participantsMinAge BETWEEN 18 AND 59 THEN 1 ELSE 0 END) AS general_adult_trials, ROUND(100.0 * SUM(CASE WHEN participantsMinAge >= 60 OR participantsAgeRange = 'Senior' THEN 1 ELSE 0 END) / NULLIF(COUNT(*), 0), 2) AS geriatric_representation_pct FROM studyBPoR WHERE category IS NOT NULL GROUP BY category ORDER BY geriatric_representation_pct ASC;",
+          "sql_source": "generated"
+        }
+      ]
+    },
+    "CPMS": {
+      "schema_tables": [
+        "Study",
+        "StudyParticipantActivity",
+        "StudyStatusHistory",
+        "StudySpecialty",
+        "StudySubSpecialty"
+      ],
+      "questions": [
+        {
+          "id": "CPMS-S-01",
+          "difficulty": "Simple",
+          "question": "How many sites are recruiting for study 59280?",
+          "ground_truth_sql": "SELECT COUNT(DISTINCT spa.SiteName) AS recruiting_sites FROM StudyParticipantActivity spa JOIN Study s ON spa.StudyId = s.Id WHERE s.Id = 59280 OR s.IrasId = 59280;",
+          "sql_source": "generated"
+        },
+        {
+          "id": "CPMS-S-02",
+          "difficulty": "Simple",
+          "question": "How many distinct studies have sites in each RRDN?",
+          "ground_truth_sql": "SELECT LeadRRDN, COUNT(DISTINCT Id) AS distinct_studies FROM Study WHERE LeadRRDN IS NOT NULL GROUP BY LeadRRDN ORDER BY distinct_studies DESC;",
+          "sql_source": "generated"
+        },
+        {
+          "id": "CPMS-S-03",
+          "difficulty": "Simple",
+          "question": "How many research site records are there in CPMS?",
+          "ground_truth_sql": "SELECT COUNT(DISTINCT SiteName) AS research_site_count FROM StudyParticipantActivity WHERE SiteName IS NOT NULL;",
+          "sql_source": "generated"
+        },
+        {
+          "id": "CPMS-S-04",
+          "difficulty": "Simple",
+          "question": "How many participants were recruited for study 59280 from April to June in the year 2026?",
+          "ground_truth_sql": "SELECT COUNT(DISTINCT spa.ParticipantCode) AS recruited_participants FROM StudyParticipantActivity spa JOIN Study s ON spa.StudyId = s.Id WHERE (s.Id = 59280 OR s.IrasId = 59280) AND spa.ActivityDate BETWEEN '2026-04-01' AND '2026-06-30';",
+          "sql_source": "generated"
+        },
+        {
+          "id": "CPMS-S-05",
+          "difficulty": "Simple",
+          "question": "How many recruitments has the site Remind UK done in 2026?",
+          "ground_truth_sql": "SELECT COUNT(DISTINCT ParticipantCode) AS recruitments_2026 FROM StudyParticipantActivity WHERE SiteName LIKE '%Remind UK%' AND ActivityDate BETWEEN '2026-01-01' AND '2026-12-31';",
+          "sql_source": "generated"
+        },
+        {
+          "id": "CPMS-S-06",
+          "difficulty": "Simple",
+          "question": "How many recruitments has the site Remind UK done?",
+          "ground_truth_sql": "SELECT COUNT(DISTINCT ParticipantCode) AS total_recruitments FROM StudyParticipantActivity WHERE SiteName LIKE '%Remind UK%';",
+          "sql_source": "generated"
+        },
+        {
+          "id": "CPMS-S-07",
+          "difficulty": "Simple",
+          "question": "How many studies per specialty?",
+          "ground_truth_sql": "SELECT Specialty, COUNT(DISTINCT StudyId) AS study_count FROM StudySpecialty WHERE Active = TRUE GROUP BY Specialty ORDER BY study_count DESC;",
+          "sql_source": "generated"
+        },
+        {
+          "id": "CPMS-S-08",
+          "difficulty": "Simple",
+          "question": "How many studies per subspecialty?",
+          "ground_truth_sql": "SELECT Subspecialty, COUNT(DISTINCT StudyId) AS study_count FROM StudySubSpecialty GROUP BY Subspecialty ORDER BY study_count DESC;",
+          "sql_source": "generated"
+        },
+        {
+          "id": "CPMS-S-09",
+          "difficulty": "Simple",
+          "question": "How many studies started recruiting this year?",
+          "ground_truth_sql": "SELECT COUNT(DISTINCT StudyId) AS studies_started_this_year FROM StudyStatusHistory WHERE StudyStatus = 'Open' AND CAST(STRFTIME('%Y', StatusStartDate) AS INTEGER) = 2026;",
+          "sql_source": "generated"
+        },
+        {
+          "id": "CPMS-S-10",
+          "difficulty": "Simple",
+          "question": "How many participants ST JOHN'S CATHOLIC PRIMARY SCHOOL had per year?",
+          "ground_truth_sql": "SELECT CAST(STRFTIME('%Y', ActivityDate) AS INTEGER) AS recruitment_year, COUNT(DISTINCT ParticipantCode) AS participant_count FROM StudyParticipantActivity WHERE SiteName LIKE '%ST JOHN''S CATHOLIC PRIMARY SCHOOL%' GROUP BY recruitment_year ORDER BY recruitment_year ASC;",
+          "sql_source": "generated"
+        },
+        {
+          "id": "CPMS-S-11",
+          "difficulty": "Simple",
+          "question": "How many studies have a LeadRnDCountry outside of England?",
+          "ground_truth_sql": "SELECT COUNT(*) AS non_england_studies FROM Study WHERE LeadRnDCountry IS NOT NULL AND LeadRnDCountry <> 'England';",
+          "sql_source": "user_provided"
+        },
+        {
+          "id": "CPMS-M-01",
+          "difficulty": "Medium",
+          "question": "How many studies that opened since 1 April 2025 with a Study Geographical Scope of Single Site",
+          "ground_truth_sql": "SELECT COUNT(DISTINCT s.Id) AS single_site_opened_studies FROM Study s JOIN StudyStatusHistory h ON s.Id = h.StudyId WHERE h.StudyStatus = 'Open' AND h.StatusStartDate >= '2025-04-01' AND s.StudyDesignType LIKE '%Single Site%';",
+          "sql_source": "generated"
+        },
+        {
+          "id": "CPMS-M-02",
+          "difficulty": "Medium",
+          "question": "Number of recruiting studies in Managing Specialty Cancer studies from March 2024",
+          "ground_truth_sql": "SELECT COUNT(DISTINCT s.Id) AS recruiting_cancer_studies FROM Study s JOIN StudySpecialty ss ON s.Id = ss.StudyId JOIN StudyStatusHistory h ON s.Id = h.StudyId WHERE ss.Specialty LIKE '%Cancer%' AND ss.IsManagingSpecialty = TRUE AND h.StudyStatus = 'Open' AND h.StatusStartDate >= '2024-03-01';",
+          "sql_source": "generated"
+        },
+        {
+          "id": "CPMS-M-03",
+          "difficulty": "Medium",
+          "question": "What is the average number of days active studies have been in set-up?",
+          "ground_truth_sql": "SELECT AVG(JULIANDAY(COALESCE(h.StatusEndDate, '2026-11-26')) - JULIANDAY(h.StatusStartDate)) AS avg_setup_days FROM Study s JOIN StudyStatusHistory h ON s.Id = h.StudyId WHERE s.Active = TRUE AND h.StudyStatus = 'In Set Up';",
+          "sql_source": "generated"
+        },
+        {
+          "id": "CPMS-M-04",
+          "difficulty": "Medium",
+          "question": "List all studies where network support has been withdrawn (IsNetworkSupportWithdrawn = true), along with their withdrawal dates.",
+          "ground_truth_sql": "SELECT Id, IrasId, NetworkSupportWithdrawnDate FROM Study WHERE IsNetworkSupportWithdrawn = TRUE;",
+          "sql_source": "generated"
+        },
+        {
+          "id": "CPMS-M-05",
+          "difficulty": "Medium",
+          "question": "Which studies received REC approval (RecApprovalDate) after January 1, 2025, and also have HRA approval (IsHRAApproval = true)?",
+          "ground_truth_sql": "SELECT Id, IrasId, RecReference, RecApprovalDate FROM Study WHERE RecApprovalDate > '2025-01-01' AND IsHRAApproval = TRUE;",
+          "sql_source": "user_provided"
+        },
+        {
+          "id": "CPMS-M-06",
+          "difficulty": "Medium",
+          "question": "How many unique participants (ParticipantCode) were recruited across all studies led by the \"North East and North Cumbria\" RRDN (LeadRRDN)?",
+          "ground_truth_sql": "SELECT COUNT(DISTINCT spa.ParticipantCode) AS unique_participants FROM Study s JOIN StudyParticipantActivity spa ON s.Id = spa.StudyId WHERE s.LeadRRDN = 'North East and North Cumbria';",
+          "sql_source": "generated"
+        },
+        {
+          "id": "CPMS-M-07",
+          "difficulty": "Medium",
+          "question": "Which participant activities had a delay of more than 30 days between ActivityDate and UploadedDate?",
+          "ground_truth_sql": "SELECT Id, StudyId, ParticipantCode, ActivityDate, UploadedDate, (JULIANDAY(UploadedDate) - JULIANDAY(ActivityDate)) AS delay_days FROM StudyParticipantActivity WHERE (JULIANDAY(UploadedDate) - JULIANDAY(ActivityDate)) > 30;",
+          "sql_source": "user_provided"
+        },
+        {
+          "id": "CPMS-M-08",
+          "difficulty": "Medium",
+          "question": "Identify all studies that transitioned from \"Open\" to \"Suspended\" and later returned to \"Open\" in their status history.",
+          "ground_truth_sql": "SELECT DISTINCT h1.StudyId FROM StudyStatusHistory h1 JOIN StudyStatusHistory h2 ON h1.StudyId = h2.StudyId JOIN StudyStatusHistory h3 ON h2.StudyId = h3.StudyId WHERE h1.StudyStatus = 'Open' AND h2.StudyStatus = 'Suspended' AND h3.StudyStatus = 'Open' AND h1.StatusStartDate < h2.StatusStartDate AND h2.StatusStartDate < h3.StatusStartDate;",
+          "sql_source": "user_provided"
+        },
+        {
+          "id": "CPMS-M-09",
+          "difficulty": "Medium",
+          "question": "List all studies whose managing specialty (IsManagingSpecialty = true) is \"Oncology\" along with their primary sub-specialties (IsPrimary = true).",
+          "ground_truth_sql": "SELECT s.Id, s.IrasId, ss.Specialty, sss.Subspecialty FROM Study s JOIN StudySpecialty ss ON s.Id = ss.StudyId LEFT JOIN StudySubSpecialty sss ON ss.Id = sss.StudySpecilatyId AND sss.IsPrimary = TRUE WHERE ss.Specialty = 'Oncology' AND ss.IsManagingSpecialty = TRUE;",
+          "sql_source": "user_provided"
+        },
+        {
+          "id": "CPMS-M-10",
+          "difficulty": "Medium",
+          "question": "What are the top 5 research specialties (StudySpecialty.Specialty) by total number of active studies?",
+          "ground_truth_sql": "SELECT ss.Specialty, COUNT(DISTINCT s.Id) AS active_study_count FROM StudySpecialty ss JOIN Study s ON ss.StudyId = s.Id WHERE s.Active = TRUE AND ss.Active = TRUE GROUP BY ss.Specialty ORDER BY active_study_count DESC LIMIT 5;",
+          "sql_source": "user_provided"
+        },
+        {
+          "id": "CPMS-C-01",
+          "difficulty": "Complex",
+          "question": "What has been the percentage increase of recruitment/number of recruiting studies in Managing Specialty Cancer studies from march 2024 to march 2025?",
+          "ground_truth_sql": "WITH cohorts AS (SELECT COUNT(DISTINCT CASE WHEN h.StatusStartDate <= '2024-03-31' AND (h.StatusEndDate IS NULL OR h.StatusEndDate >= '2024-03-01') THEN s.Id END) AS mar_2024_studies, COUNT(DISTINCT CASE WHEN h.StatusStartDate <= '2025-03-31' AND (h.StatusEndDate IS NULL OR h.StatusEndDate >= '2025-03-01') THEN s.Id END) AS mar_2025_studies FROM Study s JOIN StudySpecialty ss ON s.Id = ss.StudyId JOIN StudyStatusHistory h ON s.Id = h.StudyId WHERE ss.Specialty LIKE '%Cancer%' AND ss.IsManagingSpecialty = TRUE AND h.StudyStatus = 'Open') SELECT mar_2024_studies, mar_2025_studies, ROUND(100.0 * (mar_2025_studies - mar_2024_studies) / NULLIF(mar_2024_studies, 0), 2) AS pct_increase FROM cohorts;",
+          "sql_source": "generated"
+        },
+        {
+          "id": "CPMS-C-02",
+          "difficulty": "Complex",
+          "question": "How many studies that opened since 1 April 2025 with a Study Geographical Scope of Single Site but have actually recruited at more than one site?",
+          "ground_truth_sql": "SELECT COUNT(*) AS single_site_scope_multi_site_recruited FROM (SELECT s.Id FROM Study s JOIN StudyStatusHistory h ON s.Id = h.StudyId JOIN StudyParticipantActivity spa ON s.Id = spa.StudyId WHERE h.StudyStatus = 'Open' AND h.StatusStartDate >= '2025-04-01' AND s.StudyDesignType LIKE '%Single Site%' AND spa.SiteName IS NOT NULL GROUP BY s.Id HAVING COUNT(DISTINCT spa.SiteName) > 1) sub;",
+          "sql_source": "generated"
+        },
+        {
+          "id": "CPMS-C-03",
+          "difficulty": "Complex",
+          "question": "How many recruiting studies are there since 1 April 2025 to date in disease area x.",
+          "ground_truth_sql": "SELECT COUNT(DISTINCT s.Id) AS recruiting_studies FROM Study s JOIN StudySpecialty ss ON s.Id = ss.StudyId JOIN StudyStatusHistory h ON s.Id = h.StudyId WHERE ss.Specialty = :disease_area_x AND h.StudyStatus = 'Open' AND h.StatusStartDate >= '2025-04-01';",
+          "sql_source": "generated"
+        },
+        {
+          "id": "CPMS-C-04",
+          "difficulty": "Complex",
+          "question": "Which active studies have been in set-up for 60 to 90 days without recruiting their first participant?",
+          "ground_truth_sql": "SELECT s.Id, s.IrasId, h.StatusStartDate, (JULIANDAY('2026-11-26') - JULIANDAY(h.StatusStartDate)) AS days_in_setup FROM Study s JOIN StudyStatusHistory h ON s.Id = h.StudyId LEFT JOIN StudyParticipantActivity spa ON s.Id = spa.StudyId WHERE s.Active = TRUE AND h.StudyStatus = 'In Set Up' AND h.StatusEndDate IS NULL AND (JULIANDAY('2026-11-26') - JULIANDAY(h.StatusStartDate)) BETWEEN 60 AND 90 GROUP BY s.Id, s.IrasId, h.StatusStartDate HAVING COUNT(spa.Id) = 0;",
+          "sql_source": "generated"
+        },
+        {
+          "id": "CPMS-C-05",
+          "difficulty": "Complex",
+          "question": "How many participants has the MANCHESTER UNIVERSITY NHS FOUNDATION TRUST recruited per specialty since January 2026?",
+          "ground_truth_sql": "SELECT ss.Specialty, COUNT(DISTINCT spa.ParticipantCode) AS recruited_participants FROM StudyParticipantActivity spa JOIN StudySpecialty ss ON spa.StudyId = ss.StudyId WHERE (spa.StudyOrganisation LIKE '%MANCHESTER UNIVERSITY NHS FOUNDATION TRUST%' OR spa.SiteName LIKE '%MANCHESTER UNIVERSITY NHS FOUNDATION TRUST%') AND spa.ActivityDate >= '2026-01-01' GROUP BY ss.Specialty ORDER BY recruited_participants DESC;",
+          "sql_source": "generated"
+        },
+        {
+          "id": "CPMS-C-06",
+          "difficulty": "Complex",
+          "question": "What are the 10 studies that have recruited for a longer period of time?",
+          "ground_truth_sql": "SELECT s.Id, s.IrasId, MIN(spa.ActivityDate) AS first_recruitment, MAX(spa.ActivityDate) AS latest_recruitment, (JULIANDAY(MAX(spa.ActivityDate)) - JULIANDAY(MIN(spa.ActivityDate))) AS recruitment_duration_days FROM Study s JOIN StudyParticipantActivity spa ON s.Id = spa.StudyId WHERE spa.ActivityDate IS NOT NULL GROUP BY s.Id, s.IrasId ORDER BY recruitment_duration_days DESC LIMIT 10;",
+          "sql_source": "generated"
+        },
+        {
+          "id": "CPMS-C-07",
+          "difficulty": "Complex",
+          "question": "How long did it take to studies that to complete setup in 2026?",
+          "ground_truth_sql": "SELECT StudyId, StatusStartDate, StatusEndDate, JULIANDAY(StatusEndDate) - JULIANDAY(StatusStartDate) AS setup_duration_days FROM StudyStatusHistory WHERE StudyStatus = 'In Set Up' AND StatusEndDate >= '2026-01-01' AND StatusEndDate < '2027-01-01' ORDER BY setup_duration_days DESC;",
+          "sql_source": "generated"
+        },
+        {
+          "id": "CPMS-C-08",
+          "difficulty": "Complex",
+          "question": "Which studies have recruited their first participant in 2026 but are now closed?",
+          "ground_truth_sql": "SELECT s.Id, s.IrasId, s.StudyStatus, MIN(spa.ActivityDate) AS first_participant_date FROM Study s JOIN StudyParticipantActivity spa ON s.Id = spa.StudyId WHERE s.StudyStatus = 'Closed' GROUP BY s.Id, s.IrasId, s.StudyStatus HAVING CAST(STRFTIME('%Y', MIN(spa.ActivityDate)) AS INTEGER) = 2026;",
+          "sql_source": "generated"
+        },
+        {
+          "id": "CPMS-C-09",
+          "difficulty": "Complex",
+          "question": "What are the top 5 research specialties (StudySpecialty.Specialty) by total number of active studies?",
+          "ground_truth_sql": "SELECT ss.Specialty, COUNT(DISTINCT s.Id) AS active_study_count FROM StudySpecialty ss JOIN Study s ON ss.StudyId = s.Id WHERE s.Active = TRUE AND ss.Active = TRUE GROUP BY ss.Specialty ORDER BY active_study_count DESC LIMIT 5;",
+          "sql_source": "generated"
+        },
+        {
+          "id": "CPMS-C-10",
+          "difficulty": "Complex",
+          "question": "Which active, CTU-managed cardiovascular studies accept adult participants aged 65 and older (accounting for UpperAgeLimit and UpperAgeLimitMetric)?",
+          "ground_truth_sql": "SELECT DISTINCT s.Id, s.IrasId, s.UpperAgeLimit, s.UpperAgeLimitMetric FROM Study s JOIN StudySpecialty ss ON s.Id = ss.StudyId WHERE s.Active = TRUE AND s.IsManagedByCTU = TRUE AND ss.Specialty LIKE '%Cardiovascular%' AND (s.UpperAgeLimit IS NULL OR (s.UpperAgeLimitMetric = 'Years' AND s.UpperAgeLimit >= 65) OR (s.UpperAgeLimitMetric = 'Months' AND s.UpperAgeLimit >= 780));",
+          "sql_source": "user_provided"
+        }
+      ]
+    }
+  },
+  "summary": {
+    "total_questions": 61,
+    "bpor_questions": 30,
+    "cpms_questions": 31
+  }
+}

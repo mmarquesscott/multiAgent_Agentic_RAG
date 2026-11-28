@@ -1,6 +1,8 @@
 from bs4 import BeautifulSoup, Tag, Comment
 from urllib.parse import urljoin
 import re
+import hashlib
+
 
 from src.scraping.constants import (
     NON_CONTENT_TAGS,
@@ -225,12 +227,12 @@ class HTMLCleaner:
 
         # IMPORTANT:
         # Convert to list first so we don't mutate while iterating
-        comments = list(root.find_all(string=lambda t: isinstance(t, Comment)))
+#        comments = list(root.find_all(string=lambda t: isinstance(t, Comment)))
 
-        for c in comments:
-            # Parent may already be decomposed by earlier cleaners
-            if getattr(c, "parent", None) is not None:
-                c.extract()
+ #       for c in comments:
+ #           # Parent may already be decomposed by earlier cleaners
+ #           if getattr(c, "parent", None) is not None:
+ #               c.extract()
 
         return root
     
@@ -577,6 +579,12 @@ class HTMLCleaner:
             a["href"] = urljoin(base_url, a["href"])
         for img in root.find_all("img", src=True):
             img["src"] = urljoin(base_url, img["src"])
+
+    def normalize_text(self, text: str) -> str:
+        return " ".join(text.split())
+    
+    def content_hash(self, text: str) -> str:
+        return hashlib.sha256(text.encode("utf-8")).hexdigest()    
 
     def extract_text_with_headings(self, root: Tag) -> str:
         """

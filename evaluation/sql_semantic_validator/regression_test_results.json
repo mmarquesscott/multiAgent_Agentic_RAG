@@ -1,0 +1,690 @@
+{
+    "database": "BPoR",
+    "validator": "SQLSemanticValidator",
+    "evaluation_type": "deterministic_regression",
+    "summary": {
+        "total_tests": 12,
+        "passed_tests": 12,
+        "failed_tests": 0,
+        "test_pass_rate": 1.0,
+        "total_rule_assessments": 60,
+        "correct_rule_assessments": 60,
+        "rule_assessment_accuracy": 1.0,
+        "mandatory_compliance_accuracy": 1.0,
+        "sql_parsing_accuracy": 1.0,
+        "expected_status_distribution": {
+            "PASS": 27,
+            "UNKNOWN": 22,
+            "FAIL": 10,
+            "NOT_APPLICABLE": 1
+        },
+        "actual_status_distribution": {
+            "PASS": 27,
+            "UNKNOWN": 22,
+            "FAIL": 10,
+            "NOT_APPLICABLE": 1
+        }
+    },
+    "test_results": [
+        {
+            "test_id": "T01",
+            "description": "Baseline SQL without count query",
+            "test_passed": true,
+            "rule_results": [
+                {
+                    "rule_id": "BPOR_001",
+                    "expected_status": "PASS",
+                    "actual_status": "PASS",
+                    "correct": true,
+                    "evidence": "trialIdentifyingNumber is explicitly included in the SELECT clause.",
+                    "validation_method": "deterministic"
+                },
+                {
+                    "rule_id": "BPOR_002",
+                    "expected_status": "PASS",
+                    "actual_status": "PASS",
+                    "correct": true,
+                    "evidence": "ORDER BY includes idtrial.",
+                    "validation_method": "deterministic"
+                },
+                {
+                    "rule_id": "BPOR_003",
+                    "expected_status": "PASS",
+                    "actual_status": "PASS",
+                    "correct": true,
+                    "evidence": "LIMIT 25 satisfies the maximum permitted limit of 50.",
+                    "validation_method": "deterministic"
+                },
+                {
+                    "rule_id": "BPOR_004",
+                    "expected_status": "UNKNOWN",
+                    "actual_status": "UNKNOWN",
+                    "correct": true,
+                    "evidence": "Contextual semantic verification is required by the Reflection Agent.",
+                    "validation_method": "llm_required"
+                },
+                {
+                    "rule_id": "BPOR_005",
+                    "expected_status": "FAIL",
+                    "actual_status": "FAIL",
+                    "correct": true,
+                    "evidence": "No corresponding count query was found in the supplied SQL execution history.",
+                    "validation_method": "deterministic"
+                }
+            ],
+            "correct_rule_count": 5,
+            "total_rule_count": 5,
+            "expected_compliance": "FAIL",
+            "actual_compliance": "FAIL",
+            "compliance_correct": true,
+            "expected_sql_parsed": true,
+            "actual_sql_parsed": true,
+            "parsing_correct": true
+        },
+        {
+            "test_id": "T02",
+            "description": "Missing external registry identifier",
+            "test_passed": true,
+            "rule_results": [
+                {
+                    "rule_id": "BPOR_001",
+                    "expected_status": "FAIL",
+                    "actual_status": "FAIL",
+                    "correct": true,
+                    "evidence": "trialIdentifyingNumber is missing from the explicit SELECT columns.",
+                    "validation_method": "deterministic"
+                },
+                {
+                    "rule_id": "BPOR_002",
+                    "expected_status": "PASS",
+                    "actual_status": "PASS",
+                    "correct": true,
+                    "evidence": "ORDER BY includes idtrial.",
+                    "validation_method": "deterministic"
+                },
+                {
+                    "rule_id": "BPOR_003",
+                    "expected_status": "PASS",
+                    "actual_status": "PASS",
+                    "correct": true,
+                    "evidence": "LIMIT 25 satisfies the maximum permitted limit of 50.",
+                    "validation_method": "deterministic"
+                },
+                {
+                    "rule_id": "BPOR_004",
+                    "expected_status": "UNKNOWN",
+                    "actual_status": "UNKNOWN",
+                    "correct": true,
+                    "evidence": "Contextual semantic verification is required by the Reflection Agent.",
+                    "validation_method": "llm_required"
+                },
+                {
+                    "rule_id": "BPOR_005",
+                    "expected_status": "FAIL",
+                    "actual_status": "FAIL",
+                    "correct": true,
+                    "evidence": "No corresponding count query was found in the supplied SQL execution history.",
+                    "validation_method": "deterministic"
+                }
+            ],
+            "correct_rule_count": 5,
+            "total_rule_count": 5,
+            "expected_compliance": "FAIL",
+            "actual_compliance": "FAIL",
+            "compliance_correct": true,
+            "expected_sql_parsed": true,
+            "actual_sql_parsed": true,
+            "parsing_correct": true
+        },
+        {
+            "test_id": "T03",
+            "description": "Missing deterministic ordering",
+            "test_passed": true,
+            "rule_results": [
+                {
+                    "rule_id": "BPOR_001",
+                    "expected_status": "PASS",
+                    "actual_status": "PASS",
+                    "correct": true,
+                    "evidence": "trialIdentifyingNumber is explicitly included in the SELECT clause.",
+                    "validation_method": "deterministic"
+                },
+                {
+                    "rule_id": "BPOR_002",
+                    "expected_status": "FAIL",
+                    "actual_status": "FAIL",
+                    "correct": true,
+                    "evidence": "The outer query does not contain an ORDER BY clause.",
+                    "validation_method": "deterministic"
+                },
+                {
+                    "rule_id": "BPOR_003",
+                    "expected_status": "PASS",
+                    "actual_status": "PASS",
+                    "correct": true,
+                    "evidence": "LIMIT 25 satisfies the maximum permitted limit of 50.",
+                    "validation_method": "deterministic"
+                },
+                {
+                    "rule_id": "BPOR_004",
+                    "expected_status": "UNKNOWN",
+                    "actual_status": "UNKNOWN",
+                    "correct": true,
+                    "evidence": "Contextual semantic verification is required by the Reflection Agent.",
+                    "validation_method": "llm_required"
+                },
+                {
+                    "rule_id": "BPOR_005",
+                    "expected_status": "FAIL",
+                    "actual_status": "FAIL",
+                    "correct": true,
+                    "evidence": "No corresponding count query was found in the supplied SQL execution history.",
+                    "validation_method": "deterministic"
+                }
+            ],
+            "correct_rule_count": 5,
+            "total_rule_count": 5,
+            "expected_compliance": "FAIL",
+            "actual_compliance": "FAIL",
+            "compliance_correct": true,
+            "expected_sql_parsed": true,
+            "actual_sql_parsed": true,
+            "parsing_correct": true
+        },
+        {
+            "test_id": "T04",
+            "description": "Missing result-size restriction",
+            "test_passed": true,
+            "rule_results": [
+                {
+                    "rule_id": "BPOR_001",
+                    "expected_status": "PASS",
+                    "actual_status": "PASS",
+                    "correct": true,
+                    "evidence": "trialIdentifyingNumber is explicitly included in the SELECT clause.",
+                    "validation_method": "deterministic"
+                },
+                {
+                    "rule_id": "BPOR_002",
+                    "expected_status": "PASS",
+                    "actual_status": "PASS",
+                    "correct": true,
+                    "evidence": "ORDER BY includes idtrial.",
+                    "validation_method": "deterministic"
+                },
+                {
+                    "rule_id": "BPOR_003",
+                    "expected_status": "FAIL",
+                    "actual_status": "FAIL",
+                    "correct": true,
+                    "evidence": "The outer query does not contain a LIMIT clause.",
+                    "validation_method": "deterministic"
+                },
+                {
+                    "rule_id": "BPOR_004",
+                    "expected_status": "UNKNOWN",
+                    "actual_status": "UNKNOWN",
+                    "correct": true,
+                    "evidence": "Contextual semantic verification is required by the Reflection Agent.",
+                    "validation_method": "llm_required"
+                },
+                {
+                    "rule_id": "BPOR_005",
+                    "expected_status": "FAIL",
+                    "actual_status": "FAIL",
+                    "correct": true,
+                    "evidence": "No corresponding count query was found in the supplied SQL execution history.",
+                    "validation_method": "deterministic"
+                }
+            ],
+            "correct_rule_count": 5,
+            "total_rule_count": 5,
+            "expected_compliance": "FAIL",
+            "actual_compliance": "FAIL",
+            "compliance_correct": true,
+            "expected_sql_parsed": true,
+            "actual_sql_parsed": true,
+            "parsing_correct": true
+        },
+        {
+            "test_id": "T05",
+            "description": "LIMIT exceeds maximum permitted value",
+            "test_passed": true,
+            "rule_results": [
+                {
+                    "rule_id": "BPOR_001",
+                    "expected_status": "PASS",
+                    "actual_status": "PASS",
+                    "correct": true,
+                    "evidence": "trialIdentifyingNumber is explicitly included in the SELECT clause.",
+                    "validation_method": "deterministic"
+                },
+                {
+                    "rule_id": "BPOR_002",
+                    "expected_status": "PASS",
+                    "actual_status": "PASS",
+                    "correct": true,
+                    "evidence": "ORDER BY includes idtrial.",
+                    "validation_method": "deterministic"
+                },
+                {
+                    "rule_id": "BPOR_003",
+                    "expected_status": "FAIL",
+                    "actual_status": "FAIL",
+                    "correct": true,
+                    "evidence": "LIMIT 100 is outside the permitted range of 1 to 50.",
+                    "validation_method": "deterministic"
+                },
+                {
+                    "rule_id": "BPOR_004",
+                    "expected_status": "UNKNOWN",
+                    "actual_status": "UNKNOWN",
+                    "correct": true,
+                    "evidence": "Contextual semantic verification is required by the Reflection Agent.",
+                    "validation_method": "llm_required"
+                },
+                {
+                    "rule_id": "BPOR_005",
+                    "expected_status": "FAIL",
+                    "actual_status": "FAIL",
+                    "correct": true,
+                    "evidence": "No corresponding count query was found in the supplied SQL execution history.",
+                    "validation_method": "deterministic"
+                }
+            ],
+            "correct_rule_count": 5,
+            "total_rule_count": 5,
+            "expected_compliance": "FAIL",
+            "actual_compliance": "FAIL",
+            "compliance_correct": true,
+            "expected_sql_parsed": true,
+            "actual_sql_parsed": true,
+            "parsing_correct": true
+        },
+        {
+            "test_id": "T06",
+            "description": "Valid smaller page size",
+            "test_passed": true,
+            "rule_results": [
+                {
+                    "rule_id": "BPOR_001",
+                    "expected_status": "PASS",
+                    "actual_status": "PASS",
+                    "correct": true,
+                    "evidence": "trialIdentifyingNumber is explicitly included in the SELECT clause.",
+                    "validation_method": "deterministic"
+                },
+                {
+                    "rule_id": "BPOR_002",
+                    "expected_status": "PASS",
+                    "actual_status": "PASS",
+                    "correct": true,
+                    "evidence": "ORDER BY includes idtrial.",
+                    "validation_method": "deterministic"
+                },
+                {
+                    "rule_id": "BPOR_003",
+                    "expected_status": "PASS",
+                    "actual_status": "PASS",
+                    "correct": true,
+                    "evidence": "LIMIT 10 satisfies the maximum permitted limit of 50.",
+                    "validation_method": "deterministic"
+                },
+                {
+                    "rule_id": "BPOR_004",
+                    "expected_status": "UNKNOWN",
+                    "actual_status": "UNKNOWN",
+                    "correct": true,
+                    "evidence": "Contextual semantic verification is required by the Reflection Agent.",
+                    "validation_method": "llm_required"
+                },
+                {
+                    "rule_id": "BPOR_005",
+                    "expected_status": "FAIL",
+                    "actual_status": "FAIL",
+                    "correct": true,
+                    "evidence": "No corresponding count query was found in the supplied SQL execution history.",
+                    "validation_method": "deterministic"
+                }
+            ],
+            "correct_rule_count": 5,
+            "total_rule_count": 5,
+            "expected_compliance": "FAIL",
+            "actual_compliance": "FAIL",
+            "compliance_correct": true,
+            "expected_sql_parsed": true,
+            "actual_sql_parsed": true,
+            "parsing_correct": true
+        },
+        {
+            "test_id": "T07",
+            "description": "Successful count query with matching filters",
+            "test_passed": true,
+            "rule_results": [
+                {
+                    "rule_id": "BPOR_001",
+                    "expected_status": "PASS",
+                    "actual_status": "PASS",
+                    "correct": true,
+                    "evidence": "trialIdentifyingNumber is explicitly included in the SELECT clause.",
+                    "validation_method": "deterministic"
+                },
+                {
+                    "rule_id": "BPOR_002",
+                    "expected_status": "PASS",
+                    "actual_status": "PASS",
+                    "correct": true,
+                    "evidence": "ORDER BY includes idtrial.",
+                    "validation_method": "deterministic"
+                },
+                {
+                    "rule_id": "BPOR_003",
+                    "expected_status": "PASS",
+                    "actual_status": "PASS",
+                    "correct": true,
+                    "evidence": "LIMIT 25 satisfies the maximum permitted limit of 50.",
+                    "validation_method": "deterministic"
+                },
+                {
+                    "rule_id": "BPOR_004",
+                    "expected_status": "UNKNOWN",
+                    "actual_status": "UNKNOWN",
+                    "correct": true,
+                    "evidence": "Contextual semantic verification is required by the Reflection Agent.",
+                    "validation_method": "llm_required"
+                },
+                {
+                    "rule_id": "BPOR_005",
+                    "expected_status": "PASS",
+                    "actual_status": "PASS",
+                    "correct": true,
+                    "evidence": "A corresponding COUNT(*) query was successfully executed using matching table and filtering conditions. Result: [(1771,)]",
+                    "validation_method": "deterministic"
+                }
+            ],
+            "correct_rule_count": 5,
+            "total_rule_count": 5,
+            "expected_compliance": "UNKNOWN",
+            "actual_compliance": "UNKNOWN",
+            "compliance_correct": true,
+            "expected_sql_parsed": true,
+            "actual_sql_parsed": true,
+            "parsing_correct": true
+        },
+        {
+            "test_id": "T08",
+            "description": "Count query uses different filtering conditions",
+            "test_passed": true,
+            "rule_results": [
+                {
+                    "rule_id": "BPOR_001",
+                    "expected_status": "PASS",
+                    "actual_status": "PASS",
+                    "correct": true,
+                    "evidence": "trialIdentifyingNumber is explicitly included in the SELECT clause.",
+                    "validation_method": "deterministic"
+                },
+                {
+                    "rule_id": "BPOR_002",
+                    "expected_status": "PASS",
+                    "actual_status": "PASS",
+                    "correct": true,
+                    "evidence": "ORDER BY includes idtrial.",
+                    "validation_method": "deterministic"
+                },
+                {
+                    "rule_id": "BPOR_003",
+                    "expected_status": "PASS",
+                    "actual_status": "PASS",
+                    "correct": true,
+                    "evidence": "LIMIT 25 satisfies the maximum permitted limit of 50.",
+                    "validation_method": "deterministic"
+                },
+                {
+                    "rule_id": "BPOR_004",
+                    "expected_status": "UNKNOWN",
+                    "actual_status": "UNKNOWN",
+                    "correct": true,
+                    "evidence": "Contextual semantic verification is required by the Reflection Agent.",
+                    "validation_method": "llm_required"
+                },
+                {
+                    "rule_id": "BPOR_005",
+                    "expected_status": "UNKNOWN",
+                    "actual_status": "UNKNOWN",
+                    "correct": true,
+                    "evidence": "A count query was identified, but matching filters, aggregation semantics or successful execution could not be verified.",
+                    "validation_method": "deterministic"
+                }
+            ],
+            "correct_rule_count": 5,
+            "total_rule_count": 5,
+            "expected_compliance": "UNKNOWN",
+            "actual_compliance": "UNKNOWN",
+            "compliance_correct": true,
+            "expected_sql_parsed": true,
+            "actual_sql_parsed": true,
+            "parsing_correct": true
+        },
+        {
+            "test_id": "T09",
+            "description": "Count query was attempted but failed",
+            "test_passed": true,
+            "rule_results": [
+                {
+                    "rule_id": "BPOR_001",
+                    "expected_status": "PASS",
+                    "actual_status": "PASS",
+                    "correct": true,
+                    "evidence": "trialIdentifyingNumber is explicitly included in the SELECT clause.",
+                    "validation_method": "deterministic"
+                },
+                {
+                    "rule_id": "BPOR_002",
+                    "expected_status": "PASS",
+                    "actual_status": "PASS",
+                    "correct": true,
+                    "evidence": "ORDER BY includes idtrial.",
+                    "validation_method": "deterministic"
+                },
+                {
+                    "rule_id": "BPOR_003",
+                    "expected_status": "PASS",
+                    "actual_status": "PASS",
+                    "correct": true,
+                    "evidence": "LIMIT 25 satisfies the maximum permitted limit of 50.",
+                    "validation_method": "deterministic"
+                },
+                {
+                    "rule_id": "BPOR_004",
+                    "expected_status": "UNKNOWN",
+                    "actual_status": "UNKNOWN",
+                    "correct": true,
+                    "evidence": "Contextual semantic verification is required by the Reflection Agent.",
+                    "validation_method": "llm_required"
+                },
+                {
+                    "rule_id": "BPOR_005",
+                    "expected_status": "UNKNOWN",
+                    "actual_status": "UNKNOWN",
+                    "correct": true,
+                    "evidence": "A count query was identified, but matching filters, aggregation semantics or successful execution could not be verified.",
+                    "validation_method": "deterministic"
+                }
+            ],
+            "correct_rule_count": 5,
+            "total_rule_count": 5,
+            "expected_compliance": "UNKNOWN",
+            "actual_compliance": "UNKNOWN",
+            "compliance_correct": true,
+            "expected_sql_parsed": true,
+            "actual_sql_parsed": true,
+            "parsing_correct": true
+        },
+        {
+            "test_id": "T10",
+            "description": "Question does not require a total count",
+            "test_passed": true,
+            "rule_results": [
+                {
+                    "rule_id": "BPOR_001",
+                    "expected_status": "PASS",
+                    "actual_status": "PASS",
+                    "correct": true,
+                    "evidence": "trialIdentifyingNumber is explicitly included in the SELECT clause.",
+                    "validation_method": "deterministic"
+                },
+                {
+                    "rule_id": "BPOR_002",
+                    "expected_status": "PASS",
+                    "actual_status": "PASS",
+                    "correct": true,
+                    "evidence": "ORDER BY includes idtrial.",
+                    "validation_method": "deterministic"
+                },
+                {
+                    "rule_id": "BPOR_003",
+                    "expected_status": "PASS",
+                    "actual_status": "PASS",
+                    "correct": true,
+                    "evidence": "LIMIT 25 satisfies the maximum permitted limit of 50.",
+                    "validation_method": "deterministic"
+                },
+                {
+                    "rule_id": "BPOR_004",
+                    "expected_status": "UNKNOWN",
+                    "actual_status": "UNKNOWN",
+                    "correct": true,
+                    "evidence": "Contextual semantic verification is required by the Reflection Agent.",
+                    "validation_method": "llm_required"
+                },
+                {
+                    "rule_id": "BPOR_005",
+                    "expected_status": "NOT_APPLICABLE",
+                    "actual_status": "NOT_APPLICABLE",
+                    "correct": true,
+                    "evidence": "The rule does not apply to the identified question intents.",
+                    "validation_method": "deterministic"
+                }
+            ],
+            "correct_rule_count": 5,
+            "total_rule_count": 5,
+            "expected_compliance": "UNKNOWN",
+            "actual_compliance": "UNKNOWN",
+            "compliance_correct": true,
+            "expected_sql_parsed": true,
+            "actual_sql_parsed": true,
+            "parsing_correct": true
+        },
+        {
+            "test_id": "T11",
+            "description": "Invalid SQL syntax",
+            "test_passed": true,
+            "rule_results": [
+                {
+                    "rule_id": "BPOR_001",
+                    "expected_status": "UNKNOWN",
+                    "actual_status": "UNKNOWN",
+                    "correct": true,
+                    "evidence": "The SQL query could not be parsed as a supported SELECT statement.",
+                    "validation_method": "deterministic"
+                },
+                {
+                    "rule_id": "BPOR_002",
+                    "expected_status": "UNKNOWN",
+                    "actual_status": "UNKNOWN",
+                    "correct": true,
+                    "evidence": "The SQL query could not be parsed as a supported SELECT statement.",
+                    "validation_method": "deterministic"
+                },
+                {
+                    "rule_id": "BPOR_003",
+                    "expected_status": "UNKNOWN",
+                    "actual_status": "UNKNOWN",
+                    "correct": true,
+                    "evidence": "The SQL query could not be parsed as a supported SELECT statement.",
+                    "validation_method": "deterministic"
+                },
+                {
+                    "rule_id": "BPOR_004",
+                    "expected_status": "UNKNOWN",
+                    "actual_status": "UNKNOWN",
+                    "correct": true,
+                    "evidence": "Contextual semantic verification is required by the Reflection Agent.",
+                    "validation_method": "llm_required"
+                },
+                {
+                    "rule_id": "BPOR_005",
+                    "expected_status": "UNKNOWN",
+                    "actual_status": "UNKNOWN",
+                    "correct": true,
+                    "evidence": "The SQL query could not be parsed as a supported SELECT statement.",
+                    "validation_method": "deterministic"
+                }
+            ],
+            "correct_rule_count": 5,
+            "total_rule_count": 5,
+            "expected_compliance": "UNKNOWN",
+            "actual_compliance": "UNKNOWN",
+            "compliance_correct": true,
+            "expected_sql_parsed": false,
+            "actual_sql_parsed": false,
+            "parsing_correct": true
+        },
+        {
+            "test_id": "T12",
+            "description": "Question intents are unavailable",
+            "test_passed": true,
+            "rule_results": [
+                {
+                    "rule_id": "BPOR_001",
+                    "expected_status": "UNKNOWN",
+                    "actual_status": "UNKNOWN",
+                    "correct": true,
+                    "evidence": "Rule applicability could not be established.",
+                    "validation_method": "deterministic"
+                },
+                {
+                    "rule_id": "BPOR_002",
+                    "expected_status": "UNKNOWN",
+                    "actual_status": "UNKNOWN",
+                    "correct": true,
+                    "evidence": "Rule applicability could not be established.",
+                    "validation_method": "deterministic"
+                },
+                {
+                    "rule_id": "BPOR_003",
+                    "expected_status": "UNKNOWN",
+                    "actual_status": "UNKNOWN",
+                    "correct": true,
+                    "evidence": "Rule applicability could not be established.",
+                    "validation_method": "deterministic"
+                },
+                {
+                    "rule_id": "BPOR_004",
+                    "expected_status": "UNKNOWN",
+                    "actual_status": "UNKNOWN",
+                    "correct": true,
+                    "evidence": "Rule applicability could not be established.",
+                    "validation_method": "deterministic"
+                },
+                {
+                    "rule_id": "BPOR_005",
+                    "expected_status": "UNKNOWN",
+                    "actual_status": "UNKNOWN",
+                    "correct": true,
+                    "evidence": "Rule applicability could not be established.",
+                    "validation_method": "deterministic"
+                }
+            ],
+            "correct_rule_count": 5,
+            "total_rule_count": 5,
+            "expected_compliance": "UNKNOWN",
+            "actual_compliance": "UNKNOWN",
+            "compliance_correct": true,
+            "expected_sql_parsed": true,
+            "actual_sql_parsed": true,
+            "parsing_correct": true
+        }
+    ]
+}

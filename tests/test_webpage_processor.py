@@ -10,10 +10,9 @@ chunker = TextChunker(
     chunk_overlap=20,
 )
 
-
 crawler = Crawler(
-    seed_url="https://example.com",
-    max_pages=1,
+    seed_url="https://sites.google.com/nihr.ac.uk/pof-support-pages/",
+    max_pages=100,
     delay_seconds=0,
 )
 

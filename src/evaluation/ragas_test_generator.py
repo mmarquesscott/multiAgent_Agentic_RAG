@@ -16,8 +16,6 @@ from ragas.metrics import (
     answer_similarity
 )
 
-
-
 import time, logging
 logging.basicConfig(level=logging.INFO)
 

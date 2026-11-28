@@ -1,6 +1,12 @@
 # ChromaDB Vector Store Setup
 import chromadb
 from src.domain.document_chunk import DocumentChunk
+from collections import Counter
+from collections import defaultdict
+
+import logging
+
+logger = logging.getLogger(__name__)
 
 # Chroma server running in memory instantiating a Chroma instance with a collection name and embeddings provider
 class ChromaVectorStore:
@@ -19,7 +25,10 @@ class ChromaVectorStore:
         # Create or get collection
         try:
             self.collection = self.client.get_collection(name=self.collection_name)
-            print(f"Loaded existing collection: {self.collection_name}")
+            logger.info(
+                "Loaded existing collection: %s",
+                self.collection_name
+            )
 
         except:
             self.collection = self.client.create_collection(
@@ -28,7 +37,10 @@ class ChromaVectorStore:
                       "hnsw:space": "cosine"  # Options: "cosine", "l2", "ip"
                   }
               )
-            print(f"Created new collection: {collection_name}")
+            logger.info(
+                "Created new collection: %s",
+                collection_name
+            )
 
     # Add chunks with embeddings to vector store"""
     def add_chunks(
@@ -56,6 +68,78 @@ class ChromaVectorStore:
                 })
                 valid_embeddings.append(embedding)
 
+        id_counts = Counter(ids)
+
+        duplicates = {
+            chunk_id: count
+            for chunk_id, count in id_counts.items()
+            if count > 1
+        }
+
+        logger.debug(
+            "\n=== CHROMA ID DUPLICATION CHECK ===\n"
+            "Total IDs: %s\n"
+            "Unique IDs: %s\n"
+            "Duplicated IDs: %s",
+            len(ids),
+            len(id_counts),
+            len(duplicates)
+        )
+
+        for chunk_id, count in list(duplicates.items())[:10]:
+            logger.debug(
+                "ID repeated %s times: %s",
+                count,
+                chunk_id
+            )
+
+        id_positions = defaultdict(list)
+
+        # Validate input alignment
+        if not (
+            len(ids)
+            == len(documents)
+            == len(metadatas)
+            == len(valid_embeddings)
+        ):
+            raise ValueError("IDs, documents, metadata and embeddings must have equal lengths.")
+
+        seen_ids = {}
+        keep_indices = []
+        duplicate_count = 0
+
+        for i, chunk_id in enumerate(ids):
+
+            if chunk_id in seen_ids:
+                previous_index = seen_ids[chunk_id]
+
+                # Ensure the same ID always represents the same content
+                if documents[i] != documents[previous_index]:
+                    raise ValueError(
+                        f"Conflicting content for duplicate chunk ID: {chunk_id}"
+                    )
+
+                duplicate_count += 1
+                continue
+
+            seen_ids[chunk_id] = i
+            keep_indices.append(i)
+
+        # Filter all aligned arrays
+        ids = [ids[i] for i in keep_indices]
+        documents = [documents[i] for i in keep_indices]
+        metadatas = [metadatas[i] for i in keep_indices]
+        valid_embeddings = [valid_embeddings[i] for i in keep_indices]
+
+        logger.info(
+            "Deduplication completed: "
+            "%s unique chunks retained, "
+            "%s duplicate records removed.",
+            len(ids),
+            duplicate_count
+        )
+
+
         # Add to collection
         self.collection.add(
             embeddings=valid_embeddings,
@@ -64,7 +148,10 @@ class ChromaVectorStore:
             ids=ids
         )
 
-        print(f"Added {len(valid_embeddings)} chunks to vector store")
+        logger.info(
+            "Added %s chunks to vector store",
+            len(valid_embeddings)
+        )
         return len(valid_embeddings)
 
     # Search for similar chunks
@@ -84,7 +171,11 @@ class ChromaVectorStore:
     # Get information about the collection"""
     def get_collection_info(self):
         count = self.collection.count()
-        print(f"Collection '{self.collection_name}' contains {count} chunks")
+        logger.info(
+            "Collection '%s' contains %s chunks",
+            self.collection_name,
+            count
+        )
         return count
     
     def reset_collection(self):
@@ -94,12 +185,17 @@ class ChromaVectorStore:
         """
         try:
             self.client.delete_collection(self.collection_name)
-            print(f"Deleted collection '{self.collection_name}'")
+            logger.info(
+                "Deleted collection '%s'",
+                self.collection_name
+            )
 
         except Exception as e:
-            print(
-                f"Collection '{self.collection_name}' "
-                f"could not be deleted or did not exist: {e}"
+            logger.warning(
+                "Collection '%s' could not be deleted "
+                "or did not exist: %s",
+                self.collection_name,
+                e
             )
 
         # Recreate the collection
@@ -108,4 +204,7 @@ class ChromaVectorStore:
             metadata={"hnsw:space": "cosine"}
         )
 
-        print(f"Recreated collection '{self.collection_name}'")   
+        logger.info(
+            "Recreated collection '%s'",
+            self.collection_name
+        ) 

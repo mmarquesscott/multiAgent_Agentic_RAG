@@ -1,0 +1,2770 @@
+{
+  "database": "CPMS_RAG",
+  "description": "Semantic layer for the CPMS database",
+  "business_concepts": [
+      {
+          "canonical_term": "study setup duration",
+          "description": "Elapsed time between the defined start and completion of study setup.",
+          "semantic_aliases": [
+              "study setup time",
+              "time to complete setup",
+              "setup duration"
+          ],
+          "candidate_tables": [
+              "Study",
+              "StudyStatusHistory"
+          ],
+          "definition_status": "requires_confirmation",
+          "ambiguous": true,
+          "business_rules": [
+              "Identify StudyStartDate to StudyEndDate before calculating setup duration.",
+              "The time spent in a single setup status from StudyStartDate to StudyEndDate",
+              "Do not calculate an official setup performance metric without its documented business definition."
+          ]
+      }
+  ],
+  "tables": [
+    {
+      "table": "Study",
+      "description": "Denormalized study-level reporting entity in the Central Portfolio Management System (CPMS) combining core Study attributes with resolved lookup names, organizational network leads, and human-readable regulatory/infrastructure flags.",
+      "grain": "One row represents one research study, uniquely identified by Id (StudyID).",
+      "query_rules": [
+        "Study.Id is the primary key and uniquely identifies each study.",
+        "One row in Study represents one unique research study.",
+        "StudyStatus represents the study lifecycle or recruitment status, while StudyRecordStatus represents the status of the study record.",
+        "Use StudyStatus to identify studies that are open to recruitment.",
+        "For studies open to recruitment, first confirm the exact StudyStatus label in the current SQLite data; do not assume that Open and Open to Recruitment are interchangeable.",
+        "Do not use RecApprovalDate to determine recruitment status.",
+        "Do not confuse StudyStatus with StudyRecordStatus.",
+        "Do not automatically filter StudyRecordStatus = 'Live' when the user asks for studies open to recruitment.",
+        "Apply a StudyRecordStatus filter only when explicitly requested or required by a documented CPMS business definition.",
+        "Use COUNT(*) to count studies when querying the Study table without one-to-many joins.",
+        "Use COUNT(DISTINCT Study.Id) when joining Study to tables that may contain multiple records per study.",
+        "When grouping studies by status, use GROUP BY and COUNT(*) when querying Study alone.",
+        "When grouping studies after one-to-many joins, use COUNT(DISTINCT Study.Id) to avoid inflated study counts.",
+        "Never execute SELECT * for a large table.",
+        "Always include LIMIT 20 for list queries unless the user explicitly requests a different number.",
+        "For counting questions, use aggregate functions rather than retrieving individual rows.",
+        "Retrieve only columns required to answer the question.",
+        "Never retrieve all study records merely to inspect their status values.",
+        "For list queries, use ORDER BY on a relevant stable column to ensure reproducible results.",
+        "Retrieve Summary only when the user requests study descriptions or when the summary is necessary to answer the question.",
+        "The 15 newly imported columns may be NULL. For nullable binary flags, use = 1 for yes and = 0 for no; NULL means unrecorded or unknown and must not be treated as false.",
+        "For dates stored as SQLite DATETIME or TEXT, use SQLite date(), strftime() and julianday() where values are parseable; do not generate SQL Server DATEDIFF or dbo.* joins.",
+        "Source lineage metadata describes upstream SQL Server extraction only. Query the denormalized SQLite Study columns directly, without referencing unavailable upstream lookup tables.",
+        "StudyStatus represents the current study status.",
+        "Use StudyStatusHistory for historical study status analysis.",
+        "Do not use the current StudyStatus to determine whether a study was recruiting during a previous reporting period.",
+        "Use StudyStatusHistory when comparing the number of recruiting studies across historical periods."
+      ],
+      "primary_key": [
+        "Id"
+      ],
+      "foreign_keys": [],
+      "columns": [
+        {
+          "name": "Id",
+          "data_type": "INTEGER",
+          "description": "Internal numeric primary identifier for a research study in CPMS. Used to identify an individual study and link study-level information to related database tables.",
+          "example_values": [
+            "8662",
+            "12257",
+            "12440",
+            "13550",
+            "14054"
+          ],
+          "query_guidance": "Use Id (or StudyID) to filter for a specific study when the user provides its internal CPMS identifier.If Id is unique, COUNT(*) counts studies in this table; when joining to one-to-many tables, use COUNT(DISTINCT Study.Id) to prevent duplicate study counts.",
+          "semantic_aliases": [],
+          "nullable": false,
+          "primary_key_position": 1
+        },
+        {
+          "name": "ShortName",
+          "data_type": "TEXT",
+          "description": "Abbreviated study acronym or short operational title used for quick reference across CPMS views and portfolio reports.",
+          "example_values": [
+            "RECOVERY",
+            "STAMPEDE",
+            "CANDID"
+          ],
+          "query_guidance": "Use for compact display labels in dashboards and executive summaries where the full formal protocol Title is too lengthy.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "Title",
+          "data_type": "TEXT",
+          "description": "Full formal scientific or protocol title of the research study.",
+          "example_values": [
+            "Randomised Evaluation of COVID-19 Therapy",
+            "A multi-centre randomised controlled trial evaluating early intervention in primary care"
+          ],
+          "query_guidance": "Use for full study identification and keyword text searches. Avoid using in GROUP BY clauses due to field length.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "StudyRouteId",
+          "data_type": "INTEGER",
+          "description": "Identifier or code for study route. The corresponding lookup meaning and code values require confirmation against CPMS source definitions.",
+          "example_values": [],
+          "query_guidance": "Use only after confirming the CPMS business definition and values; do not assume codes, flags, or dates have a particular meaning solely from their names.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "GovernanceRouteId",
+          "data_type": "INTEGER",
+          "description": "Foreign key referencing SysRefGovernanceRoute identifying the regulatory and governance review pathway applied to the study.",
+          "example_values": [
+            "1",
+            "2",
+            "3"
+          ],
+          "query_guidance": "Used to segment studies by statutory and NHS R&D governance approval routes. Note: Reference/lookup tables named here are source-system tables and may not exist in the four-table SQLite extract; use a resolved Study text column when available.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "GovernanceRoute",
+          "data_type": "TEXT",
+          "description": "Governance Route attribute of the study. Exact business definition and permissible values require confirmation from CPMS documentation.",
+          "example_values": [],
+          "query_guidance": "Use only after confirming the CPMS business definition and values; do not assume codes, flags, or dates have a particular meaning solely from their names.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "Active",
+          "data_type": "INTEGER",
+          "description": "Binary flag to indicate whether the record is actively in use in CPMS.",
+          "example_values": [
+            "1",
+            "0"
+          ],
+          "query_guidance": "Filter Active = 1 only when active-record scope is requested or established by reporting rules; do not assume this flag is synonymous with recruitment status.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "IrasId",
+          "data_type": "INTEGER",
+          "description": "The unique identifier assigned to the study record in the Integrated Research Application System (IRAS). Standard format is numeric with 5 or more digits.",
+          "example_values": [
+            "102345",
+            "218490",
+            "267812",
+            "304561"
+          ],
+          "query_guidance": "Key external join attribute for linking CPMS records to HRA approvals, REC ethics documentation, and NSIP funding award messages. Do not assume IrasId is identical to CPMS Id. While typically one IRAS ID represents one research application, occasionally multiple CPMS studies or sub-protocols share an IRAS ID, so confirm cardinality before using as an inner join key.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "ClinicalTrialGovReference",
+          "data_type": "TEXT",
+          "description": "ClinicalTrials.gov identifier (format NCT + 8 digits).",
+          "example_values": [
+            "NCT01234567",
+            "NCT09876543"
+          ],
+          "query_guidance": "External registry identifier used for matching studies in the ClinicalTrials.gov registry.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "ISRCTNNumber",
+          "data_type": "TEXT",
+          "description": "International Standard Randomised Controlled Trial Number assigned when registered with the ISRCTN Registry (format ISRCTN + 8 digits).",
+          "example_values": [
+            "ISRCTN12345678",
+            "ISRCTN98765432"
+          ],
+          "query_guidance": "External trial identifier used to link with WHO/ISRCTN registry publications. Strip leading/trailing spaces and verify prefix before joining.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "EudraCTNumber",
+          "data_type": "TEXT",
+          "description": "European Union Drug Regulating Authorities Clinical Trials Database identifier assigned to interventional medicinal product trials in the EEA/UK (format YYYY-NNNNNN-CC).",
+          "example_values": [
+            "2020-001234-56",
+            "2021-004567-89"
+          ],
+          "query_guidance": "Use for cross-referencing legacy UK CTIMPs and international EU-linked medicinal trials.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "StudyRecordStatusId",
+          "data_type": "INTEGER",
+          "description": "Defines the internal CPMS workflow lifecycle stage of the study record itself (corresponds to StudyRecordStatus: Pre-submission, Draft - MDS incomplete, Draft - MDS complete, Live, Live - pending changes).",
+          "example_values": [
+            "1",
+            "2",
+            "5"
+          ],
+          "query_guidance": "Use for CPMS record-workflow status filtering. Do not automatically restrict to Live unless the user requests that scope or a validated reporting definition requires it.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "StudyRecordStatus",
+          "data_type": "TEXT",
+          "description": "Standard display label and formal name of the study record workflow status resolved from SysRefStudyRecordStatus.",
+          "example_values": [
+            "Draft - MDS incomplete",
+            "Draft - MDS complete",
+            "Draft - pending review",
+            "Live"
+          ],
+          "query_guidance": "Use to define the workflow of the study record on CPMS",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "StudyStatus",
+          "data_type": "TEXT",
+          "description": "Overall operational or portfolio recruitment lifecycle status name of the study derived from the latest study status entity (lss).",
+          "example_values": [
+            "Open to Recruitment",
+            "Open, with Recruitment",
+            "Closed",
+            "In Setup",
+            "Suspended"
+          ],
+          "query_guidance": "StudyStatus represents the latest recorded study lifecycle status. 'In Setup' identifies studies currently undergoing set-up. 'Open to Recruitment' and 'Open, with Recruitment' identify open recruitment lifecycle statuses. For questions about studies currently in set-up, filter StudyStatus = 'In Setup'. For questions about studies completing set-up, use the approved business definition of set-up completion. If completion is defined as entering an open recruitment status, use StudyStatus IN ('Open to Recruitment', 'Open, with Recruitment') and StudyStatusStartDate as the date the current status began. Do not interpret 'In Setup' as a completed set-up status. Do not automatically use ActualOpeningDate as the completion date unless the business metric explicitly requires it. StudyStatus reflects the latest status only and cannot reconstruct previous status transitions.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "StudyStatusStartDate",
+          "data_type": "TEXT",
+          "description": "Date on which the study entered its current status, as represented by StudyStatus. This field indicates when the latest recorded study status became effective.",
+          "example_values": [
+            "2024-04-01",
+            "2025-01-15",
+            "2025-10-20"
+          ],
+          "query_guidance": "Use StudyStatusStartDate to determine how long a study has remained in its current StudyStatus. For questions about active studies, apply Active = 1. For studies in set-up, apply StudyStatus = 'In Setup'. In SQLite, always calculate elapsed days using julianday('now') - julianday(StudyStatusStartDate), never DATE('now') - DATE(StudyStatusStartDate), because SQLite DATE() returns TEXT and subtraction produces incorrect results. For questions asking how many active studies have been in set-up for 60 to 90 days, filter Active = 1 AND StudyStatus = 'In Setup' AND StudyStatusStartDate IS NOT NULL AND (julianday('now') - julianday(StudyStatusStartDate)) BETWEEN 60 AND 90. StudyStatusStartDate must contain a valid SQLite-compatible date. Do not confuse this field with the study creation date or recruitment start date.",
+          "semantic_aliases": [
+            "study status start date",
+            "status effective date",
+            "date entered current status",
+            "current status start date",
+            "study status change date"
+          ],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "RecReference",
+          "data_type": "TEXT",
+          "description": "Unique and consistent Research Ethics Committee reference number allocated by the NRES Central Allocation System (CAS) or local REC when booking a review slot.",
+          "example_values": [
+            "05/Q0803/59",
+            "07/H0605/76",
+            "05/MRE04/12"
+          ],
+          "query_guidance": "Use for cross-referencing with ethics documentation. Standard format is YY/EE/NNNN. Ensure whitespace trimming and upper-casing when matching against external ethics committee sources.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "RecApprovalDate",
+          "data_type": "TEXT",
+          "description": "The date the study received favourable ethical opinion from the Research Ethics Committee (REC) / HRA.",
+          "example_values": [
+            "2020-05-14 00:00:00",
+            "2022-11-03 00:00:00",
+            "2024-02-19 00:00:00"
+          ],
+          "query_guidance": "Use to calculate set-up lead times (e.g., (julianday(RecApprovalDate) - julianday(CreatedDate))) and to filter for ethically approved studies. Filter with RecApprovalDate IS NOT NULL when excluding unapproved trials.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "NHSPermissionHRAApprovalDate",
+          "data_type": "TEXT",
+          "description": "Date on which formal NHS R&D permission or HRA/HCRW Approval was granted for the study.",
+          "example_values": [
+            "2021-03-15 00:00:00",
+            "2023-08-22 00:00:00"
+          ],
+          "query_guidance": "Use to measure regulatory approval timelines and study setup performance prior to first site opening.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "LeadRRDN",
+          "data_type": "TEXT",
+          "description": "Full formal name of the lead Regional Research Delivery Network (RRDN) associated with the study (resolved via study-organisation assignments where OrgTypeId = 639).",
+          "example_values": [
+            "Yorkshire and Humber RRDN",
+            "North London RRDN",
+            "South Central RRDN",
+            "West Midlands RRDN"
+          ],
+          "query_guidance": "Use to aggregate study leadership, portfolio volume, and regional network performance across the 12 English RRDNs.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "LeadLCRN",
+          "data_type": "TEXT",
+          "description": "Name of the legacy lead Local Clinical Research Network (LCRN) associated with the study prior to the transition to RRDNs.",
+          "example_values": [
+            "CRN Yorkshire and Humber",
+            "CRN North Thames",
+            "CRN Wessex"
+          ],
+          "query_guidance": "Use for historical regional benchmarking and longitudinal reporting across legacy LCRN boundaries.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "MainRdoId",
+          "data_type": "INTEGER",
+          "description": "Identifier of the lead Research & Development Office (RDO) responsible for governance oversight.",
+          "example_values": [
+            "22",
+            "23",
+            "16"
+          ],
+          "query_guidance": "Use to determine institutional sponsorship oversight or host R&D governance responsibility.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "MainRdo",
+          "data_type": "TEXT",
+          "description": "Full formal name of the lead Research & Development Office (RDO) responsible for institutional governance oversight.",
+          "example_values": [
+            "Leeds Teaching Hospitals NHS Trust",
+            "Oxford University Hospitals NHS Foundation Trust"
+          ],
+          "query_guidance": "MainRdo identifies the main research delivery organisation associated with a study. It is a study-level organisational attribute and must not automatically be interpreted as the site where participant recruitment occurred. For questions asking how many participants a named NHS trust, hospital, or site recruited, use the verified SiteName column in StudyParticipantActivity. Use MainRdo only when the question explicitly refers to the main RDO or when an approved business rule requires study-level organisational attribution.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "LeadAdministrationId",
+          "data_type": "INTEGER",
+          "description": "Identifier referencing the Devolved Administration or England",
+          "example_values": [
+            "1",
+            "3",
+            "7"
+          ],
+          "query_guidance": "Used by study leadership metrics by home nation or regional network.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "LeadAdministration",
+          "data_type": "TEXT",
+          "description": "Formal name of the lead UK constituent country / Devolved Administration",
+          "example_values": [
+            "England",
+            "Scotland",
+            "Wales",
+            "Northern Ireland"
+          ],
+          "query_guidance": "Primary text label for grouping or summarizing portfolio administration leadership across the four UK nations.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "LeadRnDCountryId",
+          "data_type": "INTEGER",
+          "description": "Country ID where the lead NHS/HSC R&D coordinating office is based (e.g., England, Scotland, Wales, Northern Ireland).",
+          "example_values": [
+            "1",
+            "2",
+            "3",
+            "4"
+          ],
+          "query_guidance": "Used for governance oversight across the 4 nations.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "LeadRnDCountry",
+          "data_type": "TEXT",
+          "description": "Name of the UK constituent country where the lead NHS/HSC R&D coordinating office is located, resolved from SysRefUkCountry.",
+          "example_values": [
+            "England",
+            "Scotland",
+            "Wales",
+            "Northern Ireland"
+          ],
+          "query_guidance": "Use to segment and report R&D governance oversight by UK home nation.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "ChiefInvestigatorCountryId",
+          "data_type": "INTEGER",
+          "description": "Country ID where the primary Chief Investigator's institutional base is located.",
+          "example_values": [
+            "1",
+            "2",
+            "3",
+            "4"
+          ],
+          "query_guidance": "Used to establish home nation attribution for portfolio leadership.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "ChiefInvestigatorCountry",
+          "data_type": "TEXT",
+          "description": "Name of the UK constituent country where the primary Chief Investigator's institutional base is located, resolved from SysRefUkCountry.",
+          "example_values": [
+            "England",
+            "Scotland",
+            "Wales",
+            "Northern Ireland"
+          ],
+          "query_guidance": "Use to establish home nation clinical leadership attribution in portfolio reports.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "IsNetworkSupportWithdrawn",
+          "data_type": "INTEGER",
+          "description": "Binary flag indicating whether official NIHR RDN network infrastructure support has been formally withdrawn.",
+          "example_values": [
+            "1",
+            "0"
+          ],
+          "query_guidance": "Filter with IsNetworkSupportWithdrawn = 0 when querying on actively supported portfolio studies.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "NetworkSupportWithdrawnDate",
+          "data_type": "TEXT",
+          "description": "Date on which network infrastructure support was formally withdrawn.",
+          "example_values": [
+            "2024-05-10 00:00:00"
+          ],
+          "query_guidance": "Use to compute network support duration ((julianday(NetworkSupportWithdrawnDate) - julianday(CRNDate))).",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "PlainEnglishSummary",
+          "data_type": "TEXT",
+          "description": "Non-technical public summary written for lay audiences and participants.",
+          "example_values": [
+            "This study aims to find out whether a new tablet helps people with asthma breathe more easily...",
+            "We are testing a new blood test to see if doctors can spot heart conditions earlier."
+          ],
+          "query_guidance": "Used primarily in public patient engagement feeds and Be Part of Research exports. Never use in joins or GROUP BY clauses.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "Summary",
+          "data_type": "TEXT",
+          "description": "High-level administrative abstract and overview of the study scope and rationale.",
+          "example_values": [
+            "A multi-centre randomised controlled trial evaluating the clinical efficacy...",
+            "Prospective cohort study investigating genomic associations in pediatric patients..."
+          ],
+          "query_guidance": "Use for broad free-text keyword filtering.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "ResearchSummary",
+          "data_type": "TEXT",
+          "description": "Detailed scientific and clinical summary of the study methodology, objectives, and endpoints.",
+          "example_values": [
+            "Primary objective is to assess 28-day all-cause mortality in hospitalized adult patients...",
+            "This observational cohort study will collect longitudinal biomarker samples..."
+          ],
+          "query_guidance": "Use for scientific protocol text searches and qualitative portfolio classification. Avoid in GROUP BY clauses.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "EligibilityStatusId",
+          "data_type": "INTEGER",
+          "description": "Foreign key referencing SysRefEligibilityStatus indicating the primary NIHR Portfolio eligibility determination outcome (e.g., Eligible, Not Eligible, Pending).",
+          "example_values": [
+            "1",
+            "2",
+            "3"
+          ],
+          "query_guidance": "Use to filter studies by portfolio eligibility decision. Note: Reference/lookup tables named here are source-system tables and may not exist in the four-table SQLite extract; use a resolved Study text column when available.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "EligibilityStatus",
+          "data_type": "TEXT",
+          "description": "Eligibility Status attribute of the study. Exact business definition and permissible values require confirmation from CPMS documentation.",
+          "example_values": [
+            "Eligible",
+            "Not Eligible",
+            "Not yet determined"
+          ],
+          "query_guidance": "Use only after confirming the CPMS business definition and values; do not assume codes, flags, or dates have a particular meaning solely from their names.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "EligibilityDate",
+          "data_type": "TEXT",
+          "description": "Date on which the formal NIHR Portfolio eligibility decision was made.",
+          "example_values": [
+            "2022-07-19 00:00:00",
+            "2024-03-04 00:00:00"
+          ],
+          "query_guidance": "Use to measure eligibility assessment turnaround times and track portfolio intake volume over time.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "EligibilityRouteId",
+          "data_type": "INTEGER",
+          "description": "Identifier or code for eligibility route. The corresponding lookup meaning and code values require confirmation against CPMS source definitions.",
+          "example_values": [
+            "1",
+            "2",
+            "3"
+          ],
+          "query_guidance": "Use only after confirming the CPMS business definition and values; The code 1 related to Standard, 2 Extended, and 3 Commercial. Do not assume codes, flags, or dates have a particular meaning solely from their names.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "EligibilityDecisionSubmitted",
+          "data_type": "INTEGER",
+          "description": "Binary flag indicating whether the eligibility assessment decision has been formally submitted and finalized in CPMS.",
+          "example_values": [
+            "1",
+            "0"
+          ],
+          "query_guidance": "Filter with EligibilityDecisionSubmitted = 1 to exclude draft or unsubmitted eligibility assessments.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "NotEligibleReasonId",
+          "data_type": "INTEGER",
+          "description": "Foreign key referencing the standardized justification why a study was deemed ineligible for NIHR Portfolio adoption.",
+          "example_values": [
+            "1",
+            "5",
+            "12"
+          ],
+          "query_guidance": "Used to analyze rejection trends and portfolio qualification fallout.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "NotEligibleReason",
+          "data_type": "TEXT",
+          "description": "Not Eligible Reason attribute of the study. Exact business definition and permissible values require confirmation from CPMS documentation.",
+          "example_values": [
+            "No Funding (PAF)",
+            "Ineligible Funding (PAF)",
+            "No research question",
+            "No NHS involvement"
+          ],
+          "query_guidance": "Use only after confirming the CPMS business definition and values; do not assume codes, flags, or dates have a particular meaning solely from their names.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "IsEligibilityDecisionDraftProtocolBased",
+          "data_type": "INTEGER",
+          "description": "Binary flag indicating whether portfolio eligibility was assessed against a draft rather than final protocol.",
+          "example_values": [
+            "1",
+            "0"
+          ],
+          "query_guidance": "Identifies early eligibility assessments subject to subsequent final protocol ratification.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "IsIncludedInNIHRPortfolio",
+          "data_type": "INTEGER",
+          "description": "Binary flag indicating whether the study is formally adopted onto and included within the national NIHR RDN Portfolio.",
+          "example_values": [
+            "1",
+            "0"
+          ],
+          "query_guidance": "Core filter for official NIHR Portfolio reporting; restrict to IsIncludedInNIHRPortfolio = 1 for adopted portfolio studies.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "QualificationDate",
+          "data_type": "TEXT",
+          "description": "Date on which the study met all criteria and formally qualified for NIHR Portfolio support.",
+          "example_values": [
+            "2022-08-01 00:00:00",
+            "2024-03-11 00:00:00"
+          ],
+          "query_guidance": "",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "ScotlandEligibilityStatusId",
+          "data_type": "INTEGER",
+          "description": "Indicatin the portfolio eligibility status specifically for Scotland (NRS).",
+          "example_values": [
+            "1",
+            "2"
+          ],
+          "query_guidance": "Evaluate devolved nation portfolio eligibility in Scotland. Note: Reference/lookup tables named here are source-system tables and may not exist in the four-table SQLite extract; use a resolved Study text column when available.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "ScotlandEligibilityStatus",
+          "data_type": "TEXT",
+          "description": "Scotland Eligibility Status attribute of the study. Exact business definition and permissible values require confirmation from CPMS documentation.",
+          "example_values": [
+            "Eligible",
+            "Not Eligible",
+            "Not yet determined"
+          ],
+          "query_guidance": "Use only after confirming the CPMS business definition and values; do not assume codes, flags, or dates have a particular meaning solely from their names.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "ScotlandEligibilityEffectiveFrom",
+          "data_type": "TEXT",
+          "description": "Effective start date of the study's portfolio eligibility status in Scotland.",
+          "example_values": [
+            "2022-08-05 00:00:00"
+          ],
+          "query_guidance": "Use for longitudinal tracking of Scottish portfolio adoption dates.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "WalesEligibilityStatusId",
+          "data_type": "INTEGER",
+          "description": "Indicating the portfolio eligibility status specifically for Wales (Health and Care Research Wales).",
+          "example_values": [
+            "1",
+            "2"
+          ],
+          "query_guidance": "Evaluate devolved nation portfolio eligibility in Wales. Note: Reference/lookup tables named here are source-system tables and may not exist in the four-table SQLite extract; use a resolved Study text column when available.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "WalesEligibilityStatus",
+          "data_type": "TEXT",
+          "description": "Wales Eligibility Status attribute of the study. Exact business definition and permissible values require confirmation from CPMS documentation.",
+          "example_values": [
+            "Eligible",
+            "Not Eligible",
+            "Not yet determined"
+          ],
+          "query_guidance": "Use only after confirming the CPMS business definition and values; do not assume codes, flags, or dates have a particular meaning solely from their names.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "WalesEligibilityEffectiveFrom",
+          "data_type": "TEXT",
+          "description": "Effective start date of the study's portfolio eligibility status in Wales.",
+          "example_values": [
+            "2022-08-08 00:00:00"
+          ],
+          "query_guidance": "Use for longitudinal tracking of Welsh portfolio adoption dates.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "NIEligibilityStatusId",
+          "data_type": "INTEGER",
+          "description": "Indicating the portfolio eligibility status specifically for Northern Ireland (HSC R&D).",
+          "example_values": [
+            "1",
+            "2"
+          ],
+          "query_guidance": "Evaluate devolved nation portfolio eligibility in Northern Ireland. Note: Reference/lookup tables named here are source-system tables and may not exist in the four-table SQLite extract; use a resolved Study text column when available.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "NIEligibilityStatus",
+          "data_type": "TEXT",
+          "description": "N I Eligibility Status attribute of the study. Exact business definition and permissible values require confirmation from CPMS documentation.",
+          "example_values": [
+            "Eligible",
+            "Not Eligible",
+            "Not yet determined"
+          ],
+          "query_guidance": "Use only after confirming the CPMS business definition and values; do not assume codes, flags, or dates have a particular meaning solely from their names.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "NIEligibilityEffectiveFrom",
+          "data_type": "TEXT",
+          "description": "Effective start date of the study's portfolio eligibility status in Northern Ireland.",
+          "example_values": [
+            "2022-08-12 00:00:00"
+          ],
+          "query_guidance": "Use for longitudinal tracking of Northern Ireland portfolio adoption dates.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "FeasibilityStatusId",
+          "data_type": "INTEGER",
+          "description": "Indicating the outcome of the NIHR network deliverability and feasibility assessment.",
+          "example_values": [
+            "1",
+            "2",
+            "3"
+          ],
+          "query_guidance": "Filter or segment studies by feasibility assessment status. Note: Reference/lookup tables named here are source-system tables and may not exist in the four-table SQLite extract; use a resolved Study text column when available.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "FeasibilityStatus",
+          "data_type": "TEXT",
+          "description": "Feasibility Status attribute of the study. Exact business definition and permissible values require confirmation from CPMS documentation.",
+          "example_values": [
+            "Feasible",
+            "Not Feasible",
+            "Not Applicable"
+          ],
+          "query_guidance": "Use only after confirming the CPMS business definition and values; do not assume codes, flags, or dates have a particular meaning solely from their names.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "FeasibilityStatusEffectiveFrom",
+          "data_type": "TEXT",
+          "description": "Date from which the current feasibility assessment status took effect.",
+          "example_values": [
+            "2023-02-14 00:00:00"
+          ],
+          "query_guidance": "Use to measure feasibility review turnaround times.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "NotFeasibleReasonId",
+          "data_type": "INTEGER",
+          "description": "Identifying the primary reason a study was assessed as not feasible for NHS delivery.",
+          "example_values": [
+            "1",
+            "4",
+            "7"
+          ],
+          "query_guidance": "Analyze common barriers to study deliverability across the network.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "NotFeasibleReason",
+          "data_type": "TEXT",
+          "description": "Not Feasible Reason attribute of the study. Exact business definition and permissible values require confirmation from CPMS documentation.",
+          "example_values": [
+            "Study not compatible with UK practice",
+            "Lack of investigator interest",
+            "Insuffiecient patients meeting inclusion, exclusion criteria",
+            "Competing studies"
+          ],
+          "query_guidance": "Analyze common barriers to study deliverability across the network.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "IsFeasibilityDecisionDraftProtocolBased",
+          "data_type": "INTEGER",
+          "description": "Binary flag indicating whether the network feasibility assessment was conducted using a draft protocol.",
+          "example_values": [
+            "1",
+            "0"
+          ],
+          "query_guidance": "Use to distinguish preliminary draft-protocol feasibility reviews from final-protocol assessments.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "NotFeasibleReasonDetails",
+          "data_type": "TEXT",
+          "description": "Free-text narrative providing additional context and justification when a study is deemed not feasible for delivery.",
+          "example_values": [
+            "Insufficient eligible patient population within the proposed 12-month recruitment window."
+          ],
+          "query_guidance": "Use for qualitative review of deliverability barriers; do not use in GROUP BY clauses.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "StudyDesignTypeId",
+          "data_type": "INTEGER",
+          "description": "Lookup code indicating study design classification (Interventional, Observational, or Both).",
+          "example_values": [
+            "1",
+            "2",
+            "3"
+          ],
+          "query_guidance": "Corresponds to the textual StudyDesignType attribute. Use to segment trials by clinical methodology. Both should always be included when selecting Interventional or Observational",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "StudyDesignType",
+          "data_type": "TEXT",
+          "description": "Standard display label and formal name of the study design type classification.Both should always be included when selecting Interventional or Observational",
+          "example_values": [
+            "Interventional",
+            "Observational",
+            "Both"
+          ],
+          "query_guidance": "Primary text label for portfolio methodology and clinical trial segmentation analytics.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "InterventionDescriptionId",
+          "data_type": "INTEGER",
+          "description": "Classifying the primary type of clinical intervention investigated in the study.",
+          "example_values": [
+            "1",
+            "2",
+            "5"
+          ],
+          "query_guidance": "",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "InterventionDescription",
+          "data_type": "TEXT",
+          "description": "Intervention Description attribute of the study. Exact business definition and permissible values require confirmation from CPMS documentation.",
+          "example_values": [],
+          "query_guidance": "",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "NumberOfRandomisations",
+          "data_type": "INTEGER",
+          "description": "Number of distinct randomisation stages or steps specified in the trial protocol.",
+          "example_values": [
+            "1",
+            "2",
+            "3"
+          ],
+          "query_guidance": "Use to identify multi-stage or platform randomised controlled trials.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "IsInPublicSearch",
+          "data_type": "INTEGER",
+          "description": "Flag governing whether the study record is indexed and visible in public-facing search portals (e.g., Be Part of Research).",
+          "example_values": [
+            "1",
+            "0"
+          ],
+          "query_guidance": "Filter with IsInPublicSearch = 1 when assembling public published studies.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "GeographicalScopeId",
+          "data_type": "INTEGER",
+          "description": "Indicate whether the study is single-centre, UK multi-centre, or international.",
+          "example_values": [
+            "1",
+            "2",
+            "3"
+          ],
+          "query_guidance": "Segment national vs. international and single-site vs. multi-site trials.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "GeographicalScope",
+          "data_type": "TEXT",
+          "description": "Geographical Scope attribute of the study. Exact business definition and permissible values require confirmation from CPMS documentation.",
+          "example_values": [
+            "Single Site",
+            "UK Multi-site",
+            "International",
+            "Multi-site"
+          ],
+          "query_guidance": "",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "IsRequestOfRegulators",
+          "data_type": "INTEGER",
+          "description": "Binary flag indicating whether the study is being conducted at the specific request or mandate of a regulatory authority.",
+          "example_values": [
+            "1",
+            "0"
+          ],
+          "query_guidance": "Use to identify post-authorisation safety studies (PASS) or regulator-mandated trials.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "ResearchCategoryId",
+          "data_type": "INTEGER",
+          "description": "Describes the Category of Research for the study, classifying the nature and scope of the research project according to standardized Integrated Research Application System (IRAS) categories.",
+          "example_values": [
+            "1",
+            "2",
+            "6"
+          ],
+          "query_guidance": "Corresponds to textual ResearchCategory. Code 1 typically represents CTIMPs, Code 2 medical devices. Note: Reference/lookup tables named here are source-system tables and may not exist in the four-table SQLite extract; use a resolved Study text column when available.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "ResearchCategory",
+          "data_type": "TEXT",
+          "description": "Standard display label and formal name of the IRAS regulatory/methodological research category resolved from RefResearchCategory.",
+          "example_values": [
+            "Clinical trial of an investigational medicinal product",
+            "Clinical investigation or other study of a medical device",
+            "Combined trial of an investigational medicinal product and an investigational medical device",
+            "Other clinical trial to study a novel intervention or randomised clinical trial to compare interventions in clinical practice"
+          ],
+          "query_guidance": "Primary text label for regulatory portfolio analytics. Use when grouping or summarizing study counts and recruitment activity by research category (e.g., CTIMP vs. non-CTIMP).",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "TargetGenderId",
+          "data_type": "INTEGER",
+          "description": "Eligible participant sex/gender classification for the study (e.g., Both, Male only, Female only).",
+          "example_values": [
+            "1",
+            "2",
+            "3"
+          ],
+          "query_guidance": "Use to filter studies for sex-specific clinical populations.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "IsUrgentPublicHealthResearch",
+          "data_type": "INTEGER",
+          "description": "Binary flag indicating whether the study was badged as Urgent Public Health (UPH) priority research (such as COVID-19 or mpox priority studies).",
+          "example_values": [
+            "1",
+            "0"
+          ],
+          "query_guidance": "Use to isolate or exclude pandemic/UPH-badged studies when benchmarking historical portfolio performance.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "DoesStudyHaveScreeningElement",
+          "data_type": "INTEGER",
+          "description": "Binary flag indicating whether the study protocol includes a formal participant pre-screening or screening phase prior to enrolment.",
+          "example_values": [
+            "1",
+            "0"
+          ],
+          "query_guidance": "Use to identify trials that capture screening activity metrics separately from interventional recruitment.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "IsStudyRecruitmentUploadRequired",
+          "data_type": "INTEGER",
+          "description": "Binary flag indicating whether regular site-level participant recruitment data uploads are mandatory in CPMS for this study.",
+          "example_values": [
+            "1",
+            "0"
+          ],
+          "query_guidance": "Filter with IsStudyRecruitmentUploadRequired = 1 when auditing recruitment reporting compliance.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "IsHRAApproval",
+          "data_type": "INTEGER",
+          "description": "Binary flag indicating whether the study has received formal Health Research Authority (HRA) and Health and Care Research Wales (HCRW) approval to proceed in England and Wales.",
+          "example_values": [
+            "1",
+            "0"
+          ],
+          "query_guidance": "Use IsHRAApproval to filter for studies that have obtained statutory regulatory and governance authorization from the HRA/HCRW. When isolating research approved for site activation and delivery in NHS organizations across England and Wales, filter with IsHRAApproval = 1.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "HRAApproval",
+          "data_type": "TEXT",
+          "description": "Human-readable text indicator derived from IsHRAApproval denoting whether formal HRA and HCRW approval has been granted ('Yes' when 1, 'No' when 0, NULL otherwise).",
+          "example_values": [
+            "Yes",
+            "No"
+          ],
+          "query_guidance": "Use to filter studies that have obtained statutory regulatory and governance authorization from the HRA.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "IsNonCRNNIHRInfrastructureSupport",
+          "data_type": "INTEGER",
+          "description": "Indicates if supported by non-CRN NIHR infrastructure (e.g. Biomedical Research Centres, Clinical Research Facilities, ARCs).",
+          "example_values": [
+            "1",
+            "0"
+          ],
+          "query_guidance": "Use to identify cross-NIHR infrastructure collaborations.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "NonCRNNIHRInfrastructureSupport",
+          "data_type": "TEXT",
+          "description": "Human-readable text that indicates whether a study is supported by NIHR research infrastructure outside of the Clinical Research Network (CRN) / Research Delivery Network (RDN)..",
+          "example_values": [
+            "Yes",
+            "No"
+          ],
+          "query_guidance": "Use foruser-facing exports to display cross-NIHR infrastructure support status.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "ParticipantRoute",
+          "data_type": "TEXT",
+          "description": "Pathway through which participants are identified and enrolled (e.g., primary care, secondary care clinics, community outreach).",
+          "example_values": [
+            "Secondary Care Outpatient Clinics",
+            "Primary Care GP Identification",
+            "Direct Public Advertising"
+          ],
+          "query_guidance": "Descriptive field used to segment recruitment delivery models.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "InclusionCriteria",
+          "data_type": "TEXT",
+          "description": "The defined clinical, demographic, and protocol-specific eligibility requirements and baseline characteristics that an individual must meet in order to be considered eligible for enrollment in the research study.",
+          "example_values": [
+            "1. Adults aged 18 to 75 years at the time of screening.\n2. Confirmed histological diagnosis of locally advanced or metastatic non-small cell lung cancer (NSCLC)...",
+            "Patients aged 16 years and older presenting with acute primary spontaneous pneumothorax..."
+          ],
+          "query_guidance": "Use InclusionCriteria for qualitative protocol audits, patient-to-trial recruitment matching, and exploratory free-text keyword queries. Do not use as a GROUP BY key.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "ExclusionCriteria",
+          "data_type": "TEXT",
+          "description": "The defined protocol-specific conditions, contraindications, clinical factors, or characteristics that disqualify an individual from participating in the research study.",
+          "example_values": [
+            "A variant of uncertain significance in a relevant gene\nParticipant/Parent/carer does not consent to study...",
+            "Onco-haematological disease treated in the last 5 years..."
+          ],
+          "query_guidance": "Use ExclusionCriteria for qualitative protocol reviews, clinical safety assessments, and free-text screening. Do not use in GROUP BY clauses, equality joins, or DISTINCT aggregations.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "DoesStudyRecordParticipantAge",
+          "data_type": "INTEGER",
+          "description": "Binary flag indicating whether the study collects or restricts participant age eligibility criteria.",
+          "example_values": [
+            "1",
+            "0"
+          ],
+          "query_guidance": "Use alongside LowerAgeLimit and UpperAgeLimit to confirm whether age restrictions apply.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "UpperAgeLimit",
+          "data_type": "INTEGER",
+          "description": "Upper age limit for participant selection in a study, defining the maximum age eligible for recruitment.",
+          "example_values": [
+            "1",
+            "17",
+            "65",
+            "75",
+            "80"
+          ],
+          "query_guidance": "Use UpperAgeLimit in conjunction with UpperAgeLimitMetricId / UpperAgeLimitMetric. Many trials have no maximum age restriction (open upper limit), in which case UpperAgeLimit will be NULL; do not assume a NULL value indicates missing data.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "UpperAgeLimitMetricId",
+          "data_type": "INTEGER",
+          "description": "Indicates the time unit code for the study upper age limit (e.g. Years, Months, Weeks, Days).",
+          "example_values": [
+            "1",
+            "2",
+            "3",
+            "4"
+          ],
+          "query_guidance": "Corresponds to UpperAgeLimitMetric. Use to normalize age values into years via CASE when comparing pediatric and adult trials.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "UpperAgeLimitMetric",
+          "data_type": "TEXT",
+          "description": "Standard display label of the time duration unit paired with UpperAgeLimit",
+          "example_values": [
+            "Hours",
+            "Days",
+            "Weeks",
+            "Months",
+            "Years"
+          ],
+          "query_guidance": "Pair with UpperAgeLimit when displaying or normalizing upper age criteria across pediatric and adult cohorts.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "LowerAgeLimit",
+          "data_type": "INTEGER",
+          "description": "Lower age limit for participant selection in a study, defining the minimum age required for an individual to be eligible for recruitment.",
+          "example_values": [
+            "0",
+            "16",
+            "18",
+            "50",
+            "65"
+          ],
+          "query_guidance": "Use LowerAgeLimit in conjunction with LowerAgeLimitMetricId / LowerAgeLimitMetric to filter for studies eligible to specific minimum age cohorts (e.g., pediatric vs. adult populations).",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "LowerAgeLimitMetricId",
+          "data_type": "INTEGER",
+          "description": "Indicates the time unit code for the study lower age limit (e.g. Years, Months, Weeks, Days).",
+          "example_values": [
+            "1",
+            "2",
+            "3",
+            "4"
+          ],
+          "query_guidance": "Corresponds to LowerAgeLimitMetric. In adult studies, this is predominantly Years (e.g. ID 1), while neonatal/pediatric studies may use Days, Weeks, or Months.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "LowerAgeLimitMetric",
+          "data_type": "TEXT",
+          "description": "Standard display label of the time duration unit paired with LowerAgeLimit, resolved from SysRefDurationMetric.",
+          "example_values": [
+            "Hours",
+            "Days",
+            "Weeks",
+            "Months",
+            "Years"
+          ],
+          "query_guidance": "Pair with LowerAgeLimit when displaying or normalizing minimum age eligibility thresholds across trials.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "DurationOfStudyTreatment",
+          "data_type": "INTEGER",
+          "description": "Numeric length of active study treatment or intervention per participant, interpreted using DurationOfStudyTreatmentMetricId.",
+          "example_values": [
+            "12",
+            "24",
+            "52"
+          ],
+          "query_guidance": "Always pair with DurationOfStudyTreatmentMetric when comparing treatment durations across studies.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "DurationOfStudyTreatmentMetricId",
+          "data_type": "INTEGER",
+          "description": "Specify the time unit for DurationOfStudyTreatment (e.g., Days, Weeks, Months, Years).",
+          "example_values": [
+            "1",
+            "2",
+            "3",
+            "4"
+          ],
+          "query_guidance": "Join with DurationOfStudyTreatmentMetric to resolve the unit label for DurationOfStudyTreatment. Note: Reference/lookup tables named here are source-system tables and may not exist in the four-table SQLite extract; use a resolved Study text column when available.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "DurationOfStudyTreatmentMetric",
+          "data_type": "TEXT",
+          "description": "Duration Of Study Treatment Metric attribute of the study. Exact business definition and permissible values require confirmation from CPMS documentation.",
+          "example_values": [],
+          "query_guidance": "Use only after confirming the CPMS business definition and values; do not assume codes, flags, or dates have a particular meaning solely from their names.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "DoesStudyHaveFollowUp",
+          "data_type": "INTEGER",
+          "description": "Binary flag indicating whether the study includes a follow-up phase or post-trial monitoring period after the initial treatment or observation ends.",
+          "example_values": [
+            "1",
+            "0"
+          ],
+          "query_guidance": "Use to identify studies with longitudinal post-intervention follow-up visits.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "DurationOfFollowUp",
+          "data_type": "INTEGER",
+          "description": "Numeric length of the post-treatment follow-up period per participant, interpreted using DurationOfFollowUpMetricId.",
+          "example_values": [
+            "6",
+            "12",
+            "24",
+            "60"
+          ],
+          "query_guidance": "Always pair with DurationOfFollowUpMetric when calculating total participant commitment duration. ",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "DurationOfFollowUpMetricId",
+          "data_type": "INTEGER",
+          "description": "Foreign key referencing SysRefDurationMetric specifying the time unit for DurationOfFollowUp (e.g., Days, Weeks, Months, Years).",
+          "example_values": [
+            "1",
+            "2",
+            "3",
+            "4"
+          ],
+          "query_guidance": "",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "DurationOfFollowUpMetric",
+          "data_type": "TEXT",
+          "description": "Duration Of Follow Up Metric attribute of the study.",
+          "example_values": [
+            "Hours",
+            "Days",
+            "Weeks",
+            "Months"
+          ],
+          "query_guidance": "",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "NonUKRecruitment",
+          "data_type": "INTEGER",
+          "description": "Binary flag indicating whether the study also recruits participants at sites outside the United Kingdom.",
+          "example_values": [
+            "1",
+            "0"
+          ],
+          "query_guidance": "Use to distinguish international multi-country trials from UK-only studies.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "IsCompetitive",
+          "data_type": "INTEGER",
+          "description": "Binary flag indicating whether the study operates competitive global or multi-site recruitment (where enrolment closes once the overall target is reached regardless of individual site caps).",
+          "example_values": [
+            "1",
+            "0"
+          ],
+          "query_guidance": "Important indicator for commercial trial delivery risk and site setup urgency.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "IsOpenToNewSites",
+          "data_type": "INTEGER",
+          "description": "Binary flag indicating whether the study sponsor is currently accepting expressions of interest from additional NHS/HSC sites.",
+          "example_values": [
+            "1",
+            "0"
+          ],
+          "query_guidance": "",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "IsManagedByCTU",
+          "data_type": "INTEGER",
+          "description": "Binary flag indicating whether trial coordination and management are provided by an accredited Clinical Trials Unit (CTU).",
+          "example_values": [
+            "1",
+            "0"
+          ],
+          "query_guidance": "Use to identify academic and non-commercial trials managed under formal CTU infrastructure.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "IsStudyManagedByCRO",
+          "data_type": "INTEGER",
+          "description": "Binary flag indicating whether operational trial management is contracted to a Contract Research Organisation (CRO).",
+          "example_values": [
+            "1",
+            "0"
+          ],
+          "query_guidance": "Use alongside commercial study flags to segment sponsor-managed vs. CRO-managed commercial trials.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "PlannedRecruitmentStartDate",
+          "data_type": "TEXT",
+          "description": "Target/planned date for participant recruitment to commence in the UK.",
+          "example_values": [
+            "2023-06-01 00:00:00",
+            "2024-10-01 00:00:00"
+          ],
+          "query_guidance": "Use in recruitment forecasting and timeline adherence reporting.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "PlannedRecruitmentEndDate",
+          "data_type": "TEXT",
+          "description": "Target/planned date for participant recruitment to close in the UK.",
+          "example_values": [
+            "2025-06-30 00:00:00",
+            "2026-12-31 00:00:00"
+          ],
+          "query_guidance": "Use to identify studies approaching recruitment closure or operating beyond their planned recruitment window.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "ActualOpeningDate",
+          "data_type": "TEXT",
+          "description": "Actual date on which the study officially opened in the UK.",
+          "example_values": [
+            "2023-05-18 00:00:00",
+            "2024-09-12 00:00:00"
+          ],
+          "query_guidance": "ActualOpeningDate represents the actual study opening date according to the CPMS data definition. Use this field only when the question explicitly concerns study opening or when a verified business rule requires it. Do not automatically add ActualOpeningDate IS NOT NULL when filtering studies by StudyStatus, StudyStatusStartDate, or absence of first participant recruitment. Do not assume that an actual opening date proves that a participant has been recruited.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "ActualClosureDate",
+          "data_type": "TEXT",
+          "description": "Actual date on which the study formally closed to recruitment and/or follow-up in the UK.",
+          "example_values": [
+            "2024-11-30 00:00:00",
+            "2025-08-15 00:00:00"
+          ],
+          "query_guidance": "Use to filter completed/closed studies and calculate active recruitment duration.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "ClosureConfirmation",
+          "data_type": "INTEGER",
+          "description": "Binary flag indicating whether the study closure date and status have been formally confirmed by the sponsor or CI.",
+          "example_values": [
+            "1",
+            "0"
+          ],
+          "query_guidance": "Use to distinguish verified study closures from unconfirmed or pending close-out records.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "ClosureConfirmationCompletionDate",
+          "data_type": "TEXT",
+          "description": "Timestamp when the formal study closure confirmation workflow was completed in CPMS.",
+          "example_values": [
+            "2024-12-10 00:00:00"
+          ],
+          "query_guidance": "Use for data governance and closure reporting compliance audits.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "GlobalOpeningPlannedDate",
+          "data_type": "TEXT",
+          "description": "Planned date for the study to open globally across any participating country.",
+          "example_values": [
+            "2023-03-01 00:00:00"
+          ],
+          "query_guidance": "Use in international benchmarking to compare UK opening dates against global study launch.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "GlobalOpeningActualDate",
+          "data_type": "TEXT",
+          "description": "Actual date on which the study first opened globally.",
+          "example_values": [
+            "2023-03-15 00:00:00"
+          ],
+          "query_guidance": "Compare with ActualOpeningDate to measure UK site activation lag relative to global launch.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "RnDSubmissionPlannedDate",
+          "data_type": "TEXT",
+          "description": "Planned date for submitting the local R&D governance information package to the first UK NHS/HSC site.",
+          "example_values": [
+            "2023-02-01 00:00:00"
+          ],
+          "query_guidance": "Use in site setup milestone tracking (National Contract Value Review / Study Setup metrics).",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "RnDSubmissionActualDate",
+          "data_type": "TEXT",
+          "description": "Actual date on which the local R&D governance information package was submitted to the first UK NHS/HSC site.",
+          "example_values": [
+            "2023-02-08 00:00:00"
+          ],
+          "query_guidance": "Use as a baseline milestone to calculate site setup and confirmation of capacity and capability (C&C) lead times.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "FirstNetworkSiteInitiationVisitPlannedDate",
+          "data_type": "TEXT",
+          "description": "Planned date for the first Site Initiation Visit (SIV) at a UK network site.",
+          "example_values": [
+            "2023-04-20 00:00:00"
+          ],
+          "query_guidance": "Compare against FirstNetworkSiteInitiationVisitActualDate to track SIV schedule adherence.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "FirstNetworkSiteInitiationVisitActualDate",
+          "data_type": "TEXT",
+          "description": "Actual date on which the first Site Initiation Visit (SIV) took place at a UK network site.",
+          "example_values": [
+            "2023-04-25 00:00:00"
+          ],
+          "query_guidance": "Use to track operational readiness milestones between site setup and first patient recruitment.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "FirstNetworkParticipantFirstVisitPlannedDate",
+          "data_type": "TEXT",
+          "description": "Planned date for the First Participant First Visit (FPFV) at a UK network site.",
+          "example_values": [
+            "2023-05-15 00:00:00"
+          ],
+          "query_guidance": "Compare against FirstNetworkParticipantFirstVisitActualDate to assess UK recruitment start performance.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "FirstNetworkParticipantFirstVisitActualDate",
+          "data_type": "TEXT",
+          "description": "Actual date on which the First Participant First Visit (FPFV) occurred at a UK network site.",
+          "example_values": [
+            "2023-05-22 00:00:00"
+          ],
+          "query_guidance": "Core NIHR delivery metric for measuring time from regulatory approval or site setup to first UK participant recruited.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "EndOfRecruitmentFirstVisitPlannedDate",
+          "data_type": "TEXT",
+          "description": "Planned date for the Last Participant First Visit (LPFV / end of recruitment) across UK network sites.",
+          "example_values": [
+            "2025-05-15 00:00:00"
+          ],
+          "query_guidance": "Compare against EndOfRecruitmentFirstVisitActualDate to measure recruitment timeline adherence.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "EndOfRecruitmentFirstVisitActualDate",
+          "data_type": "TEXT",
+          "description": "Actual date on which the final participant completed their first visit (end of recruitment) at a UK network site.",
+          "example_values": [
+            "2025-06-02 00:00:00"
+          ],
+          "query_guidance": "Use to determine actual recruitment window duration ((julianday(EndOfRecruitmentFirstVisitActualDate) - julianday(FirstNetworkParticipantFirstVisitActualDate))).",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "FirstNetworkSiteSetupDate",
+          "data_type": "TEXT",
+          "description": "Date on which the first UK network site completed local setup and received Confirmation of Capacity and Capability (C&C).",
+          "example_values": [
+            "2023-04-10 00:00:00"
+          ],
+          "query_guidance": "Key setup performance metric; use (julianday(FirstNetworkSiteSetupDate) - julianday(RnDSubmissionActualDate)) to measure site setup speed.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "ConsumerParticipationDetail",
+          "data_type": "TEXT",
+          "description": "Free-text description detailing Patient and Public Involvement and Engagement (PPIE) in the design, management, or dissemination of the study.",
+          "example_values": [
+            "Two patient representatives sit on the Trial Steering Committee and co-designed all participant information sheets."
+          ],
+          "query_guidance": "Use for qualitative audits of PPIE activity across portfolio studies.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "AgeStandardisedRate",
+          "data_type": "REAL",
+          "description": "Epidemiological age-standardised incidence or prevalence rate associated with the target disease condition, used to contextualize rare disease or population burden.",
+          "example_values": [
+            "0.5000",
+            "12.3500"
+          ],
+          "query_guidance": "Numeric epidemiological metric; check for NULLs before performing aggregations. Units, rate basis and population standard must be verified before comparing rates.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "CRNDate",
+          "data_type": "DATETIME",
+          "description": "Date on which the study was formally adopted onto the NIHR Clinical Research Network (CRN) / Research Delivery Network (RDN) Portfolio.",
+          "example_values": [
+            "2021-06-01 00:00:00",
+            "2023-09-14 00:00:00"
+          ],
+          "query_guidance": "Primary date calculating time-to-first-patient-first-visit post-adoption.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "HscRdApprovalDate",
+          "data_type": "DATETIME",
+          "description": "Date on which Health and Social Care (HSC) R&D approval was granted in Northern Ireland.",
+          "example_values": [
+            "2022-05-09 00:00:00",
+            "2024-02-12 00:00:00"
+          ],
+          "query_guidance": "Use when evaluating study setup and regulatory approval milestones specifically for Northern Ireland sites.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "IsBiosimilarStudy",
+          "data_type": "INTEGER",
+          "description": "Binary flag indicating whether the study evaluates a biosimilar medicinal product.",
+          "example_values": [
+            "1",
+            "0"
+          ],
+          "query_guidance": "Use to filter academic biosimilar equivalence trials. Treat 1 as Yes, 0 as No and NULL as unknown/not recorded.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "IsExperimentalMedicineComponent",
+          "data_type": "INTEGER",
+          "description": "Binary flag indicating whether the study includes an experimental medicine component (early-phase translational or mechanistic human research).",
+          "example_values": [
+            "1",
+            "0"
+          ],
+          "query_guidance": "Use to identify early-phase translational and experimental medicine activity across the portfolio. Treat 1 as Yes, 0 as No and NULL as unknown/not recorded.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "IsExtensionStudy",
+          "data_type": "INTEGER",
+          "description": "Binary flag indicating whether the study is a follow-on or long-term extension study of a parent clinical trial.",
+          "example_values": [
+            "1",
+            "0"
+          ],
+          "query_guidance": "Use to distinguish standalone primary trials from roll-over/extension protocols when avoiding double-counting unique patient cohorts. Treat 1 as Yes, 0 as No and NULL as unknown/not recorded.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "IsRareDisease",
+          "data_type": "INTEGER",
+          "description": "Binary flag indicating whether the study investigates a rare disease condition.",
+          "example_values": [
+            "1",
+            "0"
+          ],
+          "query_guidance": "Filter with IsRareDisease = 1 for rare disease portfolio reporting and specialized recruitment analysis. Treat 1 as Yes, 0 as No and NULL as unknown/not recorded.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "IsStratifiedMedicineStudy",
+          "data_type": "INTEGER",
+          "description": "Binary flag indicating whether the study involves stratified or precision medicine (e.g., biomarker-driven patient subgroup selection).",
+          "example_values": [
+            "1",
+            "0"
+          ],
+          "query_guidance": "Use to segment precision medicine and biomarker-stratified clinical trials. Treat 1 as Yes, 0 as No and NULL as unknown/not recorded.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "NrsApprovalDate",
+          "data_type": "DATETIME",
+          "description": "Date on which NHS Research Scotland (NRS) Permissions Coordinating Centre granted national governance approval in Scotland.",
+          "example_values": [
+            "2022-04-11 00:00:00",
+            "2024-01-18 00:00:00"
+          ],
+          "query_guidance": "Use when evaluating study setup and regulatory approval milestones specifically for Scottish sites.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "PlannedFPFVGlobal",
+          "data_type": "DATETIME",
+          "description": "Planned First Patient First Visit (FPFV) date globally across all participating countries.",
+          "example_values": [
+            "2023-04-15 00:00:00"
+          ],
+          "query_guidance": "Compare with FirstNetworkParticipantFirstVisitPlannedDate to evaluate UK vs. global recruitment start targets.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "PlannedLPLVUK",
+          "data_type": "DATETIME",
+          "description": "Planned Last Patient Last Visit (LPLV) date within the United Kingdom, marking the projected completion of all UK participant follow-up visits.",
+          "example_values": [
+            "2026-06-30 00:00:00"
+          ],
+          "query_guidance": "Use to forecast when UK clinical follow-up delivery capacity will be released.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "PlannedStudyClosureDate",
+          "data_type": "DATETIME",
+          "description": "Target/planned date for overall study completion and formal closure (end of follow-up and close-out).",
+          "example_values": [
+            "2026-03-31 00:00:00",
+            "2027-09-30 00:00:00"
+          ],
+          "query_guidance": "Compare against ActualClosureDate to evaluate overall study lifecycle duration.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "PlannedStudyOpeningDate",
+          "data_type": "DATETIME",
+          "description": "Planned date for the study to officially open to site setup and delivery in the UK.",
+          "example_values": [
+            "2023-05-01 00:00:00",
+            "2024-09-01 00:00:00"
+          ],
+          "query_guidance": "Compare against ActualOpeningDate to measure study opening schedule variance.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "StudyRecruitmentUploadNotRequiredId",
+          "data_type": "INTEGER",
+          "description": "Foreign key referencing the standardized exemption reason when recruitment data uploads are not required for the study.",
+          "example_values": [
+            "1",
+            "2",
+            "4"
+          ],
+          "query_guidance": "Use when IsStudyRecruitmentUploadRequired = 0 to categorize why routine recruitment uploads are exempted.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "StudyRecruitmentUploadNotRequiredOtherReason",
+          "data_type": "TEXT",
+          "description": "Free-text explanation specifying the custom exemption reason when StudyRecruitmentUploadNotRequiredId indicates 'Other'.",
+          "example_values": [
+            "Anonymised registry linkage only; no direct patient consent or site recruitment."
+          ],
+          "query_guidance": "Descriptive audit field; do not use in GROUP BY clauses.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        }
+      ]
+    },
+    {
+      "table": "StudyParticipantActivity",
+      "description": "Denormalized participant activity reporting entity in the Central Portfolio Management System (CPMS). Contains individual participant activity records, their associated StudyId, study organisation and site information, participant classifications, activity dates, and upload validation statuses.",
+      "grain": "One row represents one recorded participant activity event at a participating study site, uniquely identified by Id.",
+      "query_rules":[
+        "StudyParticipantActivity contains participant activity records associated with studies through StudyId.",
+        "Participant recruitment activity and recruiting study status are different business concepts.",
+        "Use StudyParticipantActivity to calculate recorded participant recruitment activity.",
+        "Use StudyStatusHistory to calculate the number of studies with a recruiting status during a historical period.",
+        "A study may have a recruiting status without recording participant activity during the same reporting period.",
+        "When combining historical study status metrics and participant activity metrics, aggregate each metric independently before combining results to avoid multiplying records.",
+        "Count distinct SiteName values when calculating the number of sites with recorded participant activity.",
+        "Exclude NULL and empty SiteName values when counting identified sites.",
+        "Use StudyParticipantActivity.StudyId directly when filtering participant activity for a specified CPMS study identifier.",
+        "Do not join to the Study table unless study-level attributes or filters are required.",
+        "Do not infer individual site recruitment status from the current study-level StudyStatus.",
+        "Distinguish sites with recorded recruitment activity from sites currently open to recruitment.",
+        "Do not introduce study status, active status or approval filters unless explicitly requested or required by a documented business definition."        
+      ],
+      "semantic_aliases": [
+          "recruitment",
+          "participant activity",
+          "participant recruitment",
+          "recruiting sites",
+          "recruitment sites",
+          "sites",
+          "site activity",
+          "participants recruited"
+      ],
+      "metrics": [
+        {
+          "name": "total_participant_activity_records",
+          "description": "Total number of participant activity records, regardless of upload approval status.",
+          "source_table": "StudyParticipantActivity",
+          "semantic_aliases": [
+            "total participant activity records",
+            "number of activity records",
+            "total activity records",
+            "participant activity count"
+          ],
+          "required_columns": [],
+          "aggregation": "COUNT(*)",
+          "date_dimension": "StudyParticipantActivity.ActivityDate",
+          "default_filter": null,
+          "business_rules": [
+            "Count participant activity records.",
+            "Do not apply an approval-status filter unless explicitly requested."
+          ],
+          "validation_rules": [
+            {
+              "rule_id": "ACTIVITY_COUNT_001",
+              "description": "Count participant activity records.",
+              "mandatory": true,
+              "validation_type": "row_count",
+              "table": "StudyParticipantActivity"
+            }
+          ]
+        },
+        {
+          "name": "approved_participant_activity_records",
+          "description": "Total number of approved participant activity records.",
+          "source_table": "StudyParticipantActivity",
+          "semantic_aliases": [
+            "approved participant activity",
+            "approved activity records",
+            "number of approved activity records"
+          ],
+          "required_columns": [
+            "ActivityUploadStatus"
+          ],
+          "aggregation": "COUNT(*)",
+          "date_dimension": "StudyParticipantActivity.ActivityDate",
+          "default_filter": "ActivityUploadStatus = 'Approved'",
+          "business_rules": [
+            "Count participant activity records with an approved upload status."
+          ],
+          "validation_rules": [
+            {
+              "rule_id": "APPROVED_ACTIVITY_001",
+              "description": "Count participant activity records.",
+              "mandatory": true,
+              "validation_type": "row_count",
+              "table": "StudyParticipantActivity"
+            },
+            {
+              "rule_id": "APPROVED_ACTIVITY_002",
+              "description": "Include only approved participant activity records.",
+              "mandatory": true,
+              "validation_type": "required_filter",
+              "table": "StudyParticipantActivity",
+              "column": "ActivityUploadStatus",
+              "operator": "=",
+              "value": "Approved"
+            }
+          ]
+        },
+        {
+          "name": "unique_studies_with_activity",
+          "description": "Number of distinct studies with at least one participant activity record.",
+          "source_table": "StudyParticipantActivity",
+          "semantic_aliases": [
+            "studies with activity",
+            "studies with participant activity",
+            "number of studies with activity",
+            "distinct studies with activity",
+            "studies with recorded recruitment activity"
+          ],
+          "required_columns": [
+            "StudyId"
+          ],
+          "aggregation": "COUNT(DISTINCT StudyId)",
+          "date_dimension": "StudyParticipantActivity.ActivityDate",
+          "default_filter": null,
+          "business_rules": [
+            "Count distinct study identifiers.",
+            "Do not count participant activity records as individual studies.",
+            "Recorded participant activity does not establish current study recruitment status."
+          ],
+          "validation_rules": [
+            {
+              "rule_id": "UNIQUE_STUDIES_001",
+              "description": "Count distinct study identifiers.",
+              "mandatory": true,
+              "validation_type": "distinct_aggregation",
+              "table": "StudyParticipantActivity",
+              "column": "StudyId"
+            }
+          ]
+        },
+        {
+          "name": "participant_recruitment_count",
+          "description": "Count of participant activity records attributed to recruitment under the documented CPMS reporting definition. This metric counts activity records, not necessarily distinct participants.",
+          "source_table": "StudyParticipantActivity",
+          "canonical_term": "participant recruitment",
+          "semantic_aliases": [
+            "participant recruitment",
+            "recruitment count",
+            "recruitment activity",
+            "number of recruitment records",
+            "total recruitment",
+            "recruitment figures",
+            "participant recruitment",
+            "number of participants recruited"
+          ],
+          "required_columns": [],
+          "aggregation": "COUNT(*)",
+          "date_dimension": "StudyParticipantActivity.ActivityDate",
+          "default_filter": null,
+          "required_columns": [
+              "StudyId",
+              "ActivityDate"
+          ],
+          "date_dimension": "StudyParticipantActivity.ActivityDate",
+          "business_rules": [
+            "Count qualifying participant activity records rather than distinct studies or participant codes.",
+            "Use StudyParticipantActivity.ActivityDate for recruitment reporting periods.",
+            "Use inclusive start and exclusive end date boundaries for reporting periods, for example ActivityDate >= '2025-03-01' AND ActivityDate < '2025-04-01'.",
+            "For Cancer Managing Specialty, filter StudySpecialty.Specialty = 'Cancer' AND StudySpecialty.IsManagingSpecialty = 1.",
+            "Use StudyParticipantActivity.StudyId = StudySpecialty.StudyId to relate participant activity records to study specialties.",
+            "For participant activity counts filtered by specialty or managing specialty, prefer a correlated EXISTS subquery against StudySpecialty to prevent duplicate counting caused by one-to-many relationships.",
+            "Use COUNT(*) over the qualifying StudyParticipantActivity records when applying EXISTS, because each row represents one participant activity record.",
+            "Avoid joining Study when the requested information can be obtained directly from StudyParticipantActivity and StudySpecialty.",
+            "Join Study only when study-level attributes or filters are explicitly required by the question or documented metric definition.",
+            "Do not assume that a direct JOIN to StudySpecialty preserves participant activity record counts, because multiple specialty assignments may exist for the same study.",
+            "Do not filter Study.StudyStatus unless explicitly requested.",
+            "Do not apply approval-status or activity-type filters unless they are part of the agreed metric definition or explicitly requested.",
+            "Do not interpret this record count as a distinct participant count."
+          ],
+          "validation_rules": [
+            {
+              "rule_id": "RECRUITMENT_COUNT_001",
+              "description": "Count qualifying participant activity records.",
+              "mandatory": true,
+              "validation_type": "row_count",
+              "table": "StudyParticipantActivity"
+            },
+            {
+              "rule_id": "RECRUITMENT_SPECIALTY_001",
+              "description": "Filter by Managing Specialty when requested.",
+              "mandatory": true,
+              "validation_type": "required_filter",
+              "table": "StudySpecialty",
+              "column": "IsManagingSpecialty",
+              "operator": "=",
+              "value": 1,
+              "applies_when": {
+                "intent": "managing_specialty"
+              }
+            }
+          ]
+        },
+        {
+          "name": "unique_sites_with_activity",
+          "description": "Number of distinct non-empty site names with recorded participant activity. This metric does not establish whether sites are currently open to recruitment.",
+          "source_table": "StudyParticipantActivity",
+          "semantic_aliases": [
+            "number of sites with activity",
+            "sites with recorded activity",
+            "sites with participant activity",
+            "sites that have recruited",
+            "sites with recruitment activity",
+            "distinct sites",
+            "unique sites",
+            "number of sites that have recruited"
+          ],
+          "required_columns": [
+            "SiteName"
+          ],
+          "aggregation": "COUNT(DISTINCT SiteName)",
+          "date_dimension": "StudyParticipantActivity.ActivityDate",
+          "default_filter": "SiteName IS NOT NULL AND TRIM(SiteName) <> ''",
+          "business_rules": [
+            "Count distinct SiteName values.",
+            "Exclude NULL SiteName values.",
+            "Exclude empty or blank SiteName values.",
+            "Use StudyId when filtering by a specific study.",
+            "Use ActivityDate when filtering by a reporting period.",
+            "Do not count participant activity records as individual sites.",
+            "Do not assume that historical participant activity establishes current site recruitment status.",
+            "Do not interpret this metric as the number of sites currently open to recruitment."
+          ],
+          "validation_rules": [
+            {
+              "rule_id": "SITE_COUNT_001",
+              "description": "Count distinct site names.",
+              "mandatory": true,
+              "validation_type": "distinct_aggregation",
+              "table": "StudyParticipantActivity",
+              "column": "SiteName"
+            },
+            {
+              "rule_id": "SITE_COUNT_002",
+              "description": "Exclude NULL site names from the count.",
+              "mandatory": true,
+              "validation_type": "exclude_null",
+              "table": "StudyParticipantActivity",
+              "column": "SiteName"
+            },
+            {
+              "rule_id": "SITE_COUNT_003",
+              "description": "Exclude empty or blank site names from the count.",
+              "mandatory": true,
+              "validation_type": "exclude_blank",
+              "table": "StudyParticipantActivity",
+              "column": "SiteName"
+            }
+          ]
+        }
+      ],
+      "primary_key": [
+        "Id"
+      ],
+      "foreign_keys": [
+        {
+          "column": "StudyId",
+          "references_table": "Study",
+          "references_column": "Id",
+          "relationship_type": "many-to-one"
+        }
+      ],
+      "columns": [
+        {
+          "name": "Id",
+          "data_type": "INTEGER",
+          "description": "Unique surrogate primary key identifying the individual participant activity record.",
+          "example_values": [
+            "1",
+            "2",
+            "15"
+          ],
+          "query_guidance": "Use COUNT(*) to count participant activity records, because the table grain is one row per activity event. Use COUNT(DISTINCT Id) when explicitly checking or protecting against duplicated activity identifiers. Use COUNT(DISTINCT StudyId) for unique studies, not activity events.",
+          "semantic_aliases": [],
+          "nullable": false,
+          "primary_key_position": 1
+        },
+        {
+          "name": "StudyId",
+          "data_type": "INTEGER",
+          "description": "Identifier of the study associated with this participant activity record. References Study.Id.",
+          "example_values": [],
+          "query_guidance": "Join StudyParticipantActivity.StudyId to Study.Id to retrieve study-level information. Both Study.Id and StudyParticipantActivity.StudyId are stored as INTEGER in SQLite; this relationship has been validated.",
+          "semantic_aliases": [
+            "study identifier",
+            "CPMS study ID"
+          ],
+          "nullable": false,
+          "primary_key_position": 0
+        },
+        {
+          "name": "StudyOrganisation",
+          "data_type": "TEXT",
+          "description": "Organisation information associated with the study participant activity record, as provided in the updated CPMS extract.",
+          "example_values": [],
+          "query_guidance": "Use for organisation-level grouping and filtering after verifying the field's actual values and business meaning. Do not assume it is a unique organisation identifier.",
+          "semantic_aliases": [
+            "study organisation",
+            "research organisation"
+          ],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "SiteName",
+          "data_type": "TEXT",
+          "description": "Name of the site  where the participant activity or recruitment occurred.",
+          "example_values": [
+            "St James's University Hospital",
+            "Leeds General Infirmary",
+            "Churchill Hospital"
+          ],
+          "query_guidance": "When a question asks how many participants a named organisation, NHS trust, hospital, or research site has recruited, filter using StudyParticipantActivity.SiteName rather than Study.MainRdo. Match the organisation name provided by the user against SiteName. Use an exact case-insensitive comparison when the stored value is known. If the name may be abbreviated, partially specified, or formatted differently, use a case-insensitive LIKE comparison with wildcards, for example UPPER(spa.SiteName) LIKE '%MANCHESTER UNIVERSITY NHS%'. Do not assume that MainRdo identifies the site where recruitment occurred. Preserve organisation names during semantic normalization; do not expand NHS into National Health Service within SQL filter values. When multiple SiteName values match, verify whether they refer to the same organisation before aggregating recruitment counts.",
+          "semantic_aliases": [
+            "site",
+            "site name",
+            "recruitment site",
+            "research site",
+            "recruiting site",
+            "recruiting organisation",
+            "hospital",
+            "hospital name",
+            "organisation recruiting participants",
+            "where participants were recruited",
+            "site-level recruitment"
+          ],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "ParticipantCode",
+          "data_type": "TEXT",
+          "description": "Pseudonymized or anonymized subject identifier assigned locally by the site or trial team (e.g., Subject ID, Screening Number). Contains no direct patient identifiable data (PID).",
+          "example_values": [
+            "C00MS31934a01",
+            "C00MS31926a06",
+            "C00MS31922"
+          ],
+          "query_guidance": "Used to evaluate recruitment distinctness at the site level. To determine unique participants recruited at a site rather than total activity milestones, use COUNT(DISTINCT ParticipantCode).",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "ParticipantTypeId",
+          "data_type": "INTEGER",
+          "description": "Foreign key categorizing the nature or cohort of the participant (e.g., Patient, Healthy Volunteer, Carer, Healthcare Professional).",
+          "example_values": [
+            "1",
+            "2",
+            "5"
+          ],
+          "query_guidance": "",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "ActivityDate",
+          "data_type": "TEXT",
+          "description": "The calendar date and time when the clinical research event (e.g., patient consent, enrollment, or study procedure) actually occurred.",
+          "example_values": [
+            "2024-03-15 00:00:00",
+            "2024-05-22 14:30:00",
+            "2024-08-10 09:15:00"
+          ],
+          "query_guidance": "Essential metric date. Use ActivityDate (rather than UploadedDate) for longitudinal recruitment curves, monthly/quarterly accrual reporting, and cohort timelines.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "ParticipantType",
+          "data_type": "TEXT",
+          "description": "Formal name of the participant classification category",
+          "example_values": [
+            "Carers",
+            "Diagnostic, screening or prevention participants",
+            "Genetically predisposed",
+            "Participant without condition"
+          ],
+          "query_guidance": "Use this field when categorizing or grouping accruals in portfolio summaries.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "UploadedDate",
+          "data_type": "TEXT",
+          "description": "Timestamp recording when the record was received and inserted into CPMS.",
+          "example_values": [
+            "2024-03-16 03:15:12",
+            "2024-05-23 10:04:45"
+          ],
+          "query_guidance": "Use for upload-date reporting and measuring delays between ActivityDate and UploadedDate. In SQLite, use julianday(UploadedDate) - julianday(ActivityDate) to calculate elapsed days when the stored timestamps are parseable.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "ActivityUploadStatusId",
+          "data_type": "INTEGER",
+          "description": "Identifier representing the validation or ingestion status of a participant activity record, such as Approved, Pending Approval or Rejected.",
+          "example_values": [
+            "1",
+            "2",
+            "3"
+          ],
+          "query_guidance": "Use ActivityUploadStatusId = 1 when calculating official approved participant activity or recruitment/accrual metrics, provided that status code 1 is confirmed to mean Approved. When the user asks for all participant activity records, total recorded events, or activity records without specifying approval status, do not apply a status filter unless the requested metric explicitly defines one. For rejected, pending or data-quality analysis, apply the corresponding status filters.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "ActivityUploadStatus",
+          "data_type": "TEXT",
+          "description": "Display label representing the validation status of the participant activity record.",
+          "example_values": [
+            "Approved",
+            "Pending Approval",
+            "Rejected"
+          ],
+          "query_guidance": "Use this field for reporting and analysis by approval status. Apply ActivityUploadStatus = 'Approved' when calculating official approved activity or recruitment/accrual metrics. Do not automatically exclude pending or rejected records when the user requests all recorded activity events.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        }
+      ]
+    },
+    {
+      "table": "StudySpecialty",
+      "description": "Entity linking research studies to their assigned clinical or research specialties within the Central Portfolio Management System (CPMS), combining core specialty assignments with resolved specialty names and identifying the primary managing specialty as well as secondary/supporting specialties.",
+      "grain": "One row represents one study-to-specialty assignment record, uniquely identified by Id.",
+      "primary_key": [
+        "Id"
+      ],
+      "foreign_keys": [
+        {
+          "column": "StudyId",
+          "references_table": "Study",
+          "references_column": "Id",
+          "relationship_type": "many-to-one"
+        }
+      ],
+      "columns": [
+        {
+          "name": "Id",
+          "data_type": "INTEGER",
+          "description": "Unique surrogate primary key identifying the study-specialty association record.",
+          "example_values": [
+            "1001",
+            "1002",
+            "1003",
+            "1004"
+          ],
+          "query_guidance": "Use as the unique row identifier when auditing or updating individual study-specialty mapping records. Use COUNT(DISTINCT Id) to count total specialty assignments across studies.",
+          "semantic_aliases": [],
+          "nullable": false,
+          "primary_key_position": 1
+        },
+        {
+          "name": "StudyId",
+          "data_type": "INTEGER",
+          "description": "Foreign key identifier referencing the research study (Study.Id) to which the specialty is assigned.",
+          "example_values": [
+            "10452",
+            "10899",
+            "11230",
+            "12004"
+          ],
+          "query_guidance": "Use to join to the core Study table (Study.Id = StudySpecialty.StudyId). Group by StudyId to determine how many specialties are associated with a given study.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "SpecialtyId",
+          "data_type": "INTEGER",
+          "description": "",
+          "example_values": [
+            "1",
+            "5",
+            "12",
+            "24"
+          ],
+          "query_guidance": "Group by SpecialtyId to aggregate study counts or recruitment activity by specialty.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "Specialty",
+          "data_type": "TEXT",
+          "description": "Standard display label and official name of the clinical or research specialty resolved from RefSpecialty.",
+          "example_values": [
+            "Ageing",
+            "Anaesthesia, Perioperative Medicine and Pain Management",
+            "Cancer",
+            "Cardiovascular",
+            "Children"
+          ],
+          "query_guidance": "Primary text label for portfolio specialty reports, UI picklists, and specialty group performance analytics. Use this field when grouping or summarizing study counts, site activations, and recruitment volumes across specialties.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "IsManagingSpecialty",
+          "data_type": "INTEGER",
+          "description": "Boolean flag indicating whether the assigned specialty is the lead/managing specialty responsible for overseeing the study (1 = Managing Specialty, 0 = Secondary/Supporting Specialty).",
+          "example_values": [
+            "1",
+            "0"
+          ],
+          "query_guidance": "Include WHERE IsManagingSpecialty = 1 in portfolio reports when assigning each study to a single primary specialty to avoid double-counting studies across multiple specialties.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "Active",
+          "data_type": "INTEGER",
+          "description": "Boolean status flag indicating whether the study-specialty assignment is currently active (1 = Active, 0 = Inactive/Soft-deleted).",
+          "example_values": [
+            "1",
+            "0"
+          ],
+          "query_guidance": "Include WHERE Active = 1 in standard analytical and application queries to exclude historical or removed specialty assignments.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        }
+      ]
+    },
+    {
+      "table": "StudySubSpecialty",
+      "description": "Entity linking a study's assigned clinical or research specialty (StudySpecialty) to granular subspecialties within the Central Portfolio Management System (CPMS), combining core subspecialty mappings with parent StudyId, SpecialtyId, and resolved specialty and subspecialty names.",
+      "grain": "One row represents one study-RefSpecialtyspecialty to subspecialty assignment record, uniquely identified by Id.",
+      "primary_key": [
+        "Id"
+      ],
+      "foreign_keys": [
+        {
+          "column": "StudySpecialtyId",
+          "references_table": "StudySpecialty",
+          "references_column": "Id",
+          "relationship_type": "many-to-one"
+        },
+        {
+          "column": "StudyId",
+          "references_table": "Study",
+          "references_column": "Id",
+          "relationship_type": "many-to-one"
+        }
+      ],
+      "columns": [
+        {
+          "name": "Id",
+          "data_type": "INTEGER",
+          "description": "Unique surrogate primary key identifying the study-specialty to subspecialty association record.",
+          "example_values": [
+            "1001",
+            "1002",
+            "1003",
+            "1004"
+          ],
+          "query_guidance": "Use as the unique row identifier when auditing or updating individual subspecialty mapping records. Use COUNT(DISTINCT Id) to count total subspecialty assignments.",
+          "semantic_aliases": [],
+          "nullable": false,
+          "primary_key_position": 1
+        },
+        {
+          "name": "StudySpecilatyId",
+          "data_type": "INTEGER",
+          "description": "Foreign key identifier referencing the parent study-specialty mapping record (StudySpecialty.Id). Note: retains the exact source schema column spelling 'StudySpecilatyId'.",
+          "example_values": [
+            "1001",
+            "1045",
+            "1120",
+            "1302"
+          ],
+          "query_guidance": "Use to join to the parent StudySpecialty table (StudySpecialty.Id = StudySubSpecialty.StudySpecilatyId) to inspect parent managing specialty flags or audit metadata. Always reference the exact column spelling [StudySpecilatyId].",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "StudyId",
+          "data_type": "INTEGER",
+          "description": "Foreign key identifier referencing the research study (Study.Id) resolved via the parent StudySpecialty record.",
+          "example_values": [
+            "10452",
+            "10899",
+            "11230",
+            "12004"
+          ],
+          "query_guidance": "Use to join directly to the core Study table (Study.Id = StudySubSpecialty.StudyId) without needing an intermediate join through StudySpecialty. Use COUNT(DISTINCT StudyId) when counting studies across subspecialties to prevent duplicate counts.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "SpecialtyId",
+          "data_type": "INTEGER",
+          "description": "Foreign key identifier referencing the parent clinical or research specialty lookup table (RefSpecialty.Id) resolved via StudySpecialty.",
+          "example_values": [
+            "1",
+            "5",
+            "12",
+            "24"
+          ],
+          "query_guidance": "Use to join to RefSpecialty or group subspecialty assignments by their parent specialty category.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "Specialty",
+          "data_type": "TEXT",
+          "description": "Standard display label and official name of the parent clinical or research specialty resolved from RefSpecialty.",
+          "example_values": [
+            "Ageing",
+            "Anaesthesia, Perioperative Medicine and Pain Management",
+            "Cancer",
+            "Cardiovascular",
+            "Children"
+          ],
+          "query_guidance": "Primary text label for hierarchical specialty-to-subspecialty portfolio reports and UI groupings.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "SubSpecialtyId",
+          "data_type": "INTEGER",
+          "description": "Foreign key identifier referencing the clinical or research subspecialty lookup table (RefSubSpecialty.Id) assigned under the parent specialty.",
+          "example_values": [
+            "1",
+            "8",
+            "15",
+            "32"
+          ],
+          "query_guidance": "Use to join to the subspecialty reference lookup table or use the denormalized Subspecialty column. Group by SubSpecialtyId to aggregate study counts or activity by subspecialty.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "Subspecialty",
+          "data_type": "TEXT",
+          "description": "Standard display label and official name of the clinical or research subspecialty resolved from RefSubSpecialty.",
+          "example_values": [
+            "Breast Cancer",
+            "Colorectal Cancer",
+            "Haematological Oncology",
+            "Heart Failure"
+          ],
+          "query_guidance": "Primary text label for granular subspecialty portfolio reports, UI picklists, and taxonomy breakdowns.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "IsPrimary",
+          "data_type": "INTEGER",
+          "description": "Boolean flag indicating whether the assigned subspecialty is the primary subspecialty under the parent study specialty (1 = Primary Subspecialty, 0 = Secondary Subspecialty).",
+          "example_values": [
+            "1",
+            "0"
+          ],
+          "query_guidance": "Include WHERE IsPrimary = 1 in portfolio reports when assigning each study specialty to a single lead subspecialty to prevent double-counting studies across multiple subspecialties.",
+          "semantic_aliases": [],
+          "nullable": true,
+          "primary_key_position": 0
+        }
+      ]
+    },
+    {
+      "table": "StudyStatusHistory",
+      "description": "Contains historical study status records for studies registered in CPMS. Supports historical study status analysis, status transitions, recruitment status comparisons and analysis of the study lifecycle.",
+      "grain": "One row per recorded study status interval for an individual study.",
+      "query_rules": [
+          "Use StatusId for filtering historical study lifecycle statuses.",
+          "Use StudyStatus for presenting descriptive historical status values.",
+          "Recruiting study statuses are represented by StatusId IN (8, 9).",
+          "Suspended study statuses are represented by StatusId IN (13, 14).",
+          "Multiple status identifiers may share the same descriptive status value.",
+          "Count distinct StudyId values when calculating the number of unique studies.",
+          "Do not interpret the existence of a historical status record as evidence that the status remained effective indefinitely.",
+          "Use Study.StudyStatus for current study status analysis.",
+          "Distinguish recruiting study status from recorded participant recruitment activity.",
+          "Multiple StatusId values may represent the same descriptive StudyStatus.",
+          "When aggregating studies by descriptive status, group by StudyStatus and calculate COUNT(DISTINCT StudyId).",
+          "Do not sum distinct study counts across status identifiers or categories because the same study may appear in multiple categories."
+      ],
+      "columns": [
+          {
+              "name": "Id",
+              "data_type": "INTEGER",
+              "description": "Unique identifier of the historical study status record.",
+              "primary_key": true,
+              "semantic_aliases": [
+                  "historical record ID",
+                  "status history ID",
+                  "status record identifier"
+              ],
+              "query_guidance": [
+                  "Use Id to uniquely identify a historical status record.",
+                  "Do not use Id to count unique studies."
+              ]
+          },
+          {
+              "name": "StudyId",
+              "data_type": "INTEGER",
+              "description": "Identifier of the study associated with the historical status record.",
+              "semantic_aliases": [
+                  "study identifier",
+                  "study ID",
+                  "CPMS study ID"
+              ],
+              "query_guidance": [
+                  "Join StudyStatusHistory.StudyId to Study.Id.",
+                  "Use COUNT(DISTINCT StudyId) to count unique studies.",
+                  "Multiple historical status records may reference the same study."
+              ]
+          },
+          {
+              "name": "StatusId",
+              "data_type": "INTEGER",
+              "description": "CPMS identifier representing the historical lifecycle status of a study.",
+              "semantic_aliases": [
+                  "study status identifier",
+                  "historical status code",
+                  "recruitment status identifier",
+                  "lifecycle status code"
+              ],
+              "allowed_values": {
+                  "1": "Pre-Setup",
+                  "2": "In Setup",
+                  "3": "In Setup, Pending Approval",
+                  "4": "In Setup, Approval Received",
+                  "5": "In Setup, Pending NHS Permission",
+                  "6": "In Setup, NHS Permission Received",
+                  "7": "Withdrawn During Setup",
+                  "8": "Open to Recruitment",
+                  "9": "Open, With Recruitment",
+                  "10": "Closed to Recruitment, In Follow Up",
+                  "11": "Closed to Recruitment, Follow Up Complete",
+                  "12": "Closed to Recruitment, No Follow Up",
+                  "13": "Suspended",
+                  "14": "Suspended",
+                  "15": "Withdrawn in Pre-Setup"
+              },
+              "query_guidance": [
+                  "Prefer StatusId for filtering historical study statuses.",
+                  "Recruiting studies are identified by StatusId IN (8, 9).",
+                  "Suspended studies are identified by StatusId IN (13, 14).",
+                  "StatusId is not a unique record identifier.",
+                  "Use COUNT(DISTINCT StudyId) to count unique studies.",
+                  "Do not infer chronological status progression from the numeric identifier."
+              ]
+          },          
+          {
+              "name": "StudyStatus",
+              "data_type": "TEXT",
+              "description": "Descriptive business label associated with the historical CPMS study lifecycle status.",
+              "semantic_aliases": [
+                  "historical study status",
+                  "historical recruitment status",
+                  "study lifecycle status",
+                  "previous study status"
+              ],
+              "query_guidance": [
+                  "Use StudyStatus to present human-readable historical status descriptions.",
+                  "Prefer StatusId when filtering specific historical statuses.",
+                  "Multiple StatusId values may share the same StudyStatus description.",
+                  "Group by StudyStatus when the question requests descriptive status categories.",
+                  "Group by StatusId and StudyStatus when the question requests individual status codes.",
+                  "Use COUNT(DISTINCT StudyId) to count unique studies within a status category.",
+                  "Historical status does not necessarily represent the current study status."
+              ]
+          },
+          {
+              "name": "StatusStartDate",
+              "data_type": "TEXT",
+              "description": "Date on which the recorded study status became effective.",
+              "semantic_aliases": [
+                  "status start date",
+                  "status effective date",
+                  "date entered status",
+                  "status commencement date"
+              ],
+              "query_guidance": [
+                  "Stored in ISO YYYY-MM-DD format.",
+                  "Use this column when identifying studies entering a particular status during a period.",
+                  "Do not interpret StatusStartDate as the study opening date or first participant recruitment date.",
+                  "Use inclusive start dates and exclusive upper boundaries when filtering reporting periods."
+              ]
+          },
+          {
+              "name": "StatusEndDate",
+              "data_type": "TEXT",
+              "description": "Recorded end date of the historical study status interval.",
+              "semantic_aliases": [
+                  "status end date",
+                  "status expiry date",
+                  "date exited status",
+                  "end of status interval"
+              ],
+              "query_guidance": [
+                  "Stored in ISO YYYY-MM-DD format.",
+                  "This column allows NULL values.",
+                  "Use together with StatusStartDate when evaluating historical status intervals.",
+                  "Do not interpret StatusEndDate as the actual study closure date."
+              ]
+          }
+      ],
+      "metrics": [
+          {
+              "name": "historical_status_record_count",
+              "description": "Number of historical study status records satisfying the requested filters.",
+              "aggregation": "COUNT(*)",
+              "semantic_aliases": [
+                  "number of status records",
+                  "historical status record count"
+              ],
+              "business_rules": [
+                  "Counts historical status records rather than unique studies."
+              ]
+          },
+          {
+              "name": "historical_unique_study_count",
+              "description": "Number of distinct studies satisfying historical status and temporal conditions.",
+              "aggregation": "COUNT(DISTINCT StudyId)",
+              "semantic_aliases": [
+                  "historical study count",
+                  "number of studies with a historical status"
+              ],
+              "business_rules": [
+                  "Count each study only once within the requested reporting period.",
+                  "Apply the appropriate historical status and temporal filters."
+              ]
+          },
+          {
+              "name": "historical_recruiting_study_count",
+              "description": "Number of distinct studies with a recruiting status during the requested historical date or period.",
+              "aggregation": "COUNT(DISTINCT StudyId)",
+              "semantic_aliases": [
+                  "historical recruiting studies",
+                  "number of recruiting studies",
+                  "studies open to recruitment",
+                  "studies open for recruitment"
+              ],
+              "business_rules": [
+                  "Filter StudyStatus to 'Open to Recruitment' or 'Open, with Recruitment'.",
+                  "Apply temporal conditions appropriate to the requested reporting period.",
+                  "Count each study only once per reporting period.",
+                  "Do not require participant activity records when counting studies based on recruiting status.",
+                  "Do not substitute current study status for historical study status."
+              ]
+          }
+      ]
+  }  
+  ],
+  "relationships": [
+    {
+      "from_table": "StudySpecialty",
+      "from_column": "StudyId",
+      "to_table": "Study",
+      "to_column": "Id",
+      "relationship_type": "many-to-one",
+      "description": ""
+    },
+    {
+      "from_table": "StudySubSpecialty",
+      "from_column": "StudySpecilatyId",
+      "to_table": "StudySpecialty",
+      "to_column": "Id",
+      "relationship_type": "many-to-one",
+      "description": ""
+    },
+    {
+      "from_table": "StudySubSpecialty",
+      "from_column": "StudyId",
+      "to_table": "Study",
+      "to_column": "Id",
+      "relationship_type": "many-to-one",
+      "description": ""
+    },
+    {
+      "from_table": "StudyParticipantActivity",
+      "from_column": "StudyId",
+      "to_table": "Study",
+      "to_column": "Id",
+      "relationship_type": "many-to-one",
+      "description": "Each participant activity record is associated with a study through StudyId."
+    },
+    {
+      "from_table": "StudyStatusHistory",
+      "from_column": "StudyId",
+      "to_table": "Study",
+      "to_column": "Id",
+      "relationship_type": "many-to-one",
+      "description": "Multiple historical status records may belong to one study. Join StudyStatusHistory.StudyId to Study.Id to access study-level attributes. Use distinct study identifiers when counting studies to avoid duplication."
+    }
+  ],
+  "source_documentation": {
+    "business_descriptions": "Previously supplied CPMS data-dictionary-enriched semantic layer (117-column version); remaining 15 field descriptions are provisional",
+    "lineage": "Uploaded Microsoft SQL Server study extraction query",
+    "note": "Source SQL Server dbo.* tables and syntax are lineage documentation, not queryable SQLite tables. SQL Agent must query only the four SQLite tables.",
+    "extraction_review": "Source SQL contains an unused LEFT JOIN dbo.StudyActivityType AS sat ON sat.StudyId=s.Id, which may multiply source rows if multiple activity types exist. Validate uniqueness in future extractions.",
+    "additional_dictionary": {
+      "filename": "gemini-code-1795283794373(1).json",
+      "source_table": "Study",
+      "source_database": "CPMS_QTR",
+      "matched_study_columns": 118,
+      "unmatched_study_columns": 14,
+      "note": "Descriptions and guidance merged from supplied study-level dictionary; actual SQLite data types and four-table schema preserved. Original upload has trailing non-JSON text after valid JSON object."
+    }
+  }
+}
+

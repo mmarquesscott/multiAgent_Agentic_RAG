@@ -1,72 +1,1258 @@
-import pandas as pd
-from sqlalchemy import create_engine
+import json
+import time
+import re
+import tiktoken
+
+from pathlib import Path
+from typing import Any, Dict, List
+
+from sqlalchemy import create_engine, inspect
+from sqlalchemy.pool import NullPool
+
+from src.agents.sql_constants import (
+    SQL_AGENT_PREFIX,
+    SQL_QUERY_INTENT_CLASSIFICATION,
+    SQL_EXECUTION_RULES,
+    SQL_TOOL_CALL_RULE,
+    SQL_RESULT_SIZE_CONTROL,
+    SQL_SEMANTIC_INTERPRETATION_RULES,
+    CPMS_SEMANTIC_RULES,
+    BPOR_SEMANTIC_RULES,
+)
 
 from langchain_community.utilities import SQLDatabase
-from langchain_community.agent_toolkits.sql.toolkit import SQLDatabaseToolkit
-from langchain_community.agent_toolkits.sql.base import create_sql_agent
+from langchain_community.tools.sql_database.tool import QuerySQLDatabaseTool
+from langchain_community.agent_toolkits import (
+    SQLDatabaseToolkit,
+    create_sql_agent,
+)
+
 from langchain_openai import ChatOpenAI
 
+from sqlalchemy import create_engine, inspect
+from sqlalchemy.pool import NullPool
+
+import logging
+
+logger = logging.getLogger(__name__)
+
+
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+
+class LimitedSQLQueryTool(QuerySQLDatabaseTool):
+
+    name: str = "sql_db_query"
+
+    def _run(self, query: str, run_manager=None):
+
+        try:
+
+            result = super()._run(
+                query,
+                run_manager=run_manager
+            )
+
+        except Exception as exc:
+
+            return (
+                f"Error: {type(exc).__name__}: {exc}"
+            )
+
+        # LangChain may return an empty string when
+        # a valid SELECT query returns no records.
+
+        if result == "":
+            return "[]"
+
+        result_text = str(result)
+
+        # Preserve database error responses.
+        # Errors must not be confused with truncated
+        # successful SQL results.
+
+        if result_text.lstrip().lower().startswith(
+            "error:"
+        ):
+            return result_text
+
+        max_chars = 12000
+
+        if len(result_text) > max_chars:
+
+            return (
+                result_text[:max_chars]
+                + "\n[RESULT TRUNCATED: "
+                "Reduce the page size while preserving "
+                "the required columns, filters and "
+                "deterministic ordering.]"
+            )
+
+        return result_text
+
+
+class LimitedSQLDatabaseToolkit(SQLDatabaseToolkit):
+
+    def get_tools(self):
+
+        tools = super().get_tools()
+        updated_tools = []
+
+        for tool in tools:
+
+            # Control SQL result size
+            if tool.name == "sql_db_query":
+
+                tool = LimitedSQLQueryTool(
+                    db=self.db
+                )
+
+            # Control schema retrieval guidance
+            elif tool.name == "sql_db_schema":
+
+                tool.description = (
+                    "Retrieve the physical schema of specified tables. "
+                    "Use the semantic layer to identify the minimum "
+                    "set of tables necessary to answer the question. "
+                    "Retrieve only schemas of tables required for "
+                    "the requested entities, metrics, dimensions, "
+                    "filters or joins. "
+                    "If the required schemas are already available, "
+                    "proceed to SQL generation. "
+                    "Retrieve additional schemas only when necessary "
+                    "to resolve uncertainty or correct SQL errors. "
+                    "Input: comma-separated table names."
+                )
+
+            updated_tools.append(tool)
+
+        return updated_tools
 
 class SQLAgent:
-    """Agent for structured questions over a CSV file."""
+    """SQL agent for CPMS_RAG and BPoR SQLite databases."""
+
+    DATABASE_CONFIG = {
+        "CPMS_RAG": "CPMS_RAG.db",
+        "BPoR": "BPoR.db",
+    }
 
     def __init__(
         self,
-        csv_path: str = "./data/ISRCTN_studies.csv",
-        db_path: str = "./data/studies.db",
-        table_name: str = "studies",
+        database_name: str = "CPMS_RAG",
         model: str = "gpt-4o-mini",
     ):
-        self.csv_path = csv_path
-        self.db_path = db_path
-        self.table_name = table_name
 
-        self._load_csv_to_sqlite()
+        # 1. Identify database
+        database_key = database_name.casefold()
 
-        self.db = SQLDatabase.from_uri(
-            f"sqlite:///{self.db_path}"
+        matches = [
+            name for name in self.DATABASE_CONFIG
+            if name.casefold() == database_key
+        ]
+
+        if not matches:
+            raise ValueError(
+                f"Unsupported database: {database_name}"
+            )
+
+        self.database_name = matches[0]
+
+        # 2. Locate SQLite database
+        self.db_path = (
+            PROJECT_ROOT
+            / "data"
+            / self.DATABASE_CONFIG[self.database_name]
         )
 
+        if not self.db_path.is_file():
+            raise FileNotFoundError(
+                f"Database not found: {self.db_path}"
+            )
+
+        logger.info("Database: %s", self.database_name)
+        logger.debug("Database path: %s", self.db_path)
+
+        # 3. Load semantic layer
+        self.semantic_layer = self.load_semantic_layer(
+            self.database_name
+        )
+
+        # 4. Connect to SQLite database (read-only)
+        engine = create_engine(
+            f"sqlite:///file:{self.db_path.as_posix()}?mode=ro&uri=true",
+            poolclass=NullPool,
+        )
+
+        self.engine = engine
+
+        # 5. Configure database tables
+        if self.database_name == "CPMS_RAG":
+
+            inspector = inspect(engine)
+
+            # Discover physical tables in CPMS_RAG.db
+            allowed_tables = inspector.get_table_names()
+
+            EXPECTED_TABLES = {
+                "Study",
+                "StudyParticipantActivity",
+                "StudySpecialty",
+                "StudySubSpecialty",
+                "StudyStatusHistory",
+            }
+
+            available_tables = set(inspect(engine).get_table_names())
+
+            missing_tables = EXPECTED_TABLES - available_tables
+
+            if missing_tables:
+                raise ValueError(
+                    f"Missing required CPMS tables: {sorted(missing_tables)}"
+                )
+
+            allowed_tables = sorted(EXPECTED_TABLES)
+
+            logger.debug(
+                "\nCPMS RAG tables:\n%s",
+                "\n".join(f"- {table}" for table in allowed_tables)
+            )
+
+            # Expose only the imported tables
+            self.db = SQLDatabase(
+                engine,
+                include_tables=allowed_tables,
+                view_support=False,
+                sample_rows_in_table_info=0,
+                indexes_in_table_info=False,
+                max_string_length=300,
+            )
+
+        else:
+            # BPoR remains unchanged
+            self.db = SQLDatabase(
+            engine,
+            view_support=False,
+            sample_rows_in_table_info=0,
+            indexes_in_table_info=False,
+            max_string_length=300,
+        )
+
+        logger.debug(
+            "Available SQL tables: %s",
+            self.db.get_usable_table_names()
+        )
+
+        # 6. Initialise LLM
         self.llm = ChatOpenAI(
             model=model,
             temperature=0,
         )
 
-        self.toolkit = SQLDatabaseToolkit(
+        # 7. Create SQL toolkit
+        self.toolkit = LimitedSQLDatabaseToolkit(
             db=self.db,
-            llm=self.llm,
+            llm=self.llm
         )
+       
+        # 8. Build semantic instructions
+
+        semantic_context = json.dumps(
+            self.semantic_layer,
+            indent=2,
+            ensure_ascii=False,
+        )
+
+        # Select database-specific rules
+        database_rules = {
+            "CPMS_RAG": CPMS_SEMANTIC_RULES,
+            "BPoR": BPOR_SEMANTIC_RULES,
+        }
+
+        specific_rules = database_rules[
+            self.database_name
+        ]
+
+        semantic_instructions = f"""
+DATABASE: {self.database_name}
+
+SEMANTIC LAYER:
+{semantic_context}
+
+{specific_rules}
+"""
+
+        # Escape JSON braces for LangChain
+        semantic_instructions = (
+            semantic_instructions
+            .replace("{", "{{")
+            .replace("}", "}}")
+        )
+
+        # Construct the complete SQL prompt prefix
+        prefix = "\n\n".join([
+            SQL_AGENT_PREFIX,
+            SQL_QUERY_INTENT_CLASSIFICATION,
+            SQL_SEMANTIC_INTERPRETATION_RULES,
+            SQL_EXECUTION_RULES,
+            SQL_RESULT_SIZE_CONTROL,
+            SQL_TOOL_CALL_RULE,
+            semantic_instructions,
+        ])
+
+        # 9. Token diagnostics
+
+        encoding = tiktoken.encoding_for_model(model)
+
+        logger.debug(
+            "Semantic layer tokens: %s",
+            len(encoding.encode(semantic_context))
+        )
+
+        logger.debug(
+            "Database-specific rules tokens: %s",
+            len(encoding.encode(specific_rules))
+        )
+
+        logger.debug(
+            "Semantic instructions tokens: %s",
+            len(encoding.encode(semantic_instructions))
+        )
+
+        logger.debug(
+            "Complete SQL prompt prefix tokens: %s",
+            len(encoding.encode(prefix))
+        )
+
+        # 10. Create SQL agent
 
         self.agent = create_sql_agent(
             llm=self.llm,
             toolkit=self.toolkit,
-            verbose=True,
-            agent_type="openai-tools",
+            prefix=prefix,
+            verbose=False,
+            agent_type="tool-calling",
+            top_k=10,
+            max_iterations=10,
+            max_execution_time=60,
+            early_stopping_method="force",
+            agent_executor_kwargs={
+                "return_intermediate_steps": True
+            },
         )
 
-    def _load_csv_to_sqlite(self):
-        df = pd.read_csv(
-            self.csv_path,
-            low_memory=False,
+
+        logger.info(
+            "SQLAgent initialised: %s",
+            self.database_name
         )
 
-        engine = create_engine(
-            f"sqlite:///{self.db_path}"
+        logger.debug(
+            "\n=== AVAILABLE SQL TOOLS ===\n%s",
+            "\n".join(
+                f"- {tool.name} ({type(tool).__name__})"
+                for tool in self.toolkit.get_tools()
+            )
         )
 
-        df.to_sql(
-            self.table_name,
-            engine,
-            if_exists="replace",
-            index=False,
+    @staticmethod
+    def load_semantic_layer(database_name: str) -> dict:
+
+        semantic_layer_names = {
+            "CPMS_RAG": "cpms_semantic_layer.json",
+            "CPMS": "cpms_semantic_layer.json",
+            "BPoR": "bpor_semantic_layer.json",
+        }
+
+        filename = semantic_layer_names.get(database_name)
+
+        if filename is None:
+            raise ValueError(
+                f"No semantic layer configured for: {database_name}"
+            )
+
+        path = (
+            PROJECT_ROOT
+            / "data"
+            / "semantic_layers"
+            / filename
         )
 
-    def answer(self, question: str) -> dict:
-        result = self.agent.invoke(
-            {"input": question}
+        logger.debug(
+            "\n=== SEMANTIC LAYER DEBUG ===\n"
+            "Database: %s\n"
+            "Semantic layer path: %s\n"
+            "File exists: %s",
+            database_name,
+            path.resolve(),
+            path.is_file()
         )
+
+        if not path.is_file():
+            raise FileNotFoundError(
+                f"Semantic layer not found: {path}"
+            )
+
+        with open(path, "r", encoding="utf-8") as f:
+            semantic_layer = json.load(f)
+
+        logger.info("Semantic layer loaded successfully")
+
+        logger.debug(
+            "Top-level keys: %s",
+            list(semantic_layer.keys())
+        )
+
+        return semantic_layer
+    @staticmethod
+    def extract_sql_query(tool_input: Any) -> str:
+        """
+        Extract the SQL statement from a LangChain
+        SQL tool invocation.
+        """
+
+        if isinstance(tool_input, dict):
+
+            query = tool_input.get("query", "")
+
+        elif isinstance(tool_input, str):
+
+            query = tool_input
+
+        else:
+
+            return ""
+
+        return str(query).strip()
+
+    @staticmethod
+    def classify_sql_result(
+        observation: Any
+    ) -> Dict[str, Any]:
+        """
+        Classify the observable outcome of a SQL
+        tool invocation.
+
+        Execution success and result completeness
+        are assessed independently.
+        """
+
+        if observation is None:
+
+            return {
+                "sql_executed": False,
+                "result_complete": False,
+                "result_truncated": False,
+                "execution_error": (
+                    "No SQL observation was returned."
+                )
+            }
+
+        observation_text = str(
+            observation
+        ).strip()
+
+        if not observation_text:
+
+            return {
+                "sql_executed": False,
+                "result_complete": False,
+                "result_truncated": False,
+                "execution_error": (
+                    "Empty or unavailable observation."
+                )
+            }
+
+        error_patterns = [
+            r"^\s*Error:",
+            r"^\s*Error executing query:",
+            r"^\s*\(sqlite3\.\w*Error\)",
+            r"^\s*sqlalchemy\.exc\.",
+        ]
+
+        has_error = any(
+            re.search(
+                pattern,
+                observation_text,
+                flags=re.IGNORECASE
+            )
+            for pattern in error_patterns
+        )
+
+        if has_error:
+
+            return {
+                "sql_executed": False,
+                "result_complete": False,
+                "result_truncated": False,
+                "execution_error": observation_text
+            }
+
+        truncation_patterns = [
+            r"\[RESULT TRUNCATED:",
+            r"\[OUTPUT TRUNCATED:",
+        ]
+
+        result_truncated = any(
+            re.search(
+                pattern,
+                observation_text,
+                flags=re.IGNORECASE
+            )
+            for pattern in truncation_patterns
+        )
+
+        if result_truncated:
+
+            return {
+                "sql_executed": True,
+                "result_complete": False,
+                "result_truncated": True,
+                "execution_error": None
+            }
 
         return {
-            "answer": result["output"],
+            "sql_executed": True,
+            "result_complete": True,
+            "result_truncated": False,
+            "execution_error": None
+        }
+
+    def build_execution_history(
+        self,
+        query_steps: List,
+        attempt: int,
+        starting_query_id: int = 1
+    ) -> List[Dict[str, Any]]:
+        """
+        Convert LangChain SQL intermediate steps
+        into structured execution records.
+
+        The resulting records can be consumed by
+        SQLSemanticValidator and ReflectionAgent.
+        """
+
+        execution_history = []
+
+        for query_id, (action, observation) in enumerate(
+            query_steps,
+            start=starting_query_id
+        ):
+
+            sql_query = self.extract_sql_query(
+                action.tool_input
+            )
+
+            classification = self.classify_sql_result(
+                observation
+            )
+
+            execution_record = {
+                "query_id": query_id,
+                "attempt": attempt,
+                "database": self.database_name,
+                "query": sql_query,
+                "result": (
+                    str(observation)
+                    if observation is not None
+                    else None
+                ),
+                **classification
+            }
+
+            execution_history.append(
+                execution_record
+            )
+
+        return execution_history
+    
+    def answer(
+        self,
+        question: str,
+        semantic_context: str = "",
+    ):
+        """
+        Generate and execute SQL against the
+        selected database.
+
+        Supports question-specific semantic context.
+
+        Supports CPMS_RAG and BPoR.
+
+        - Maximum of two agent attempts.
+        - Preserves raw intermediate steps.
+        - Generates structured execution history.
+        - Separates SQL execution from completeness.
+        - Preserves unsuccessful SQL executions.
+        - Distinguishes generated answers from
+          independently verified answers.
+        """
+
+        max_attempts = 2
+
+        all_intermediate_steps = []
+        all_query_steps = []
+        execution_history = []
+        agent_errors = []
+
+        # Preserve the existing acceptance flag
+        # for compatibility with Supervisor Graph.
+
+        sql_executed = False
+        sql_attempted = False
+        answer_generated = False
+        iteration_limit_reached = False
+
+        accepted_attempt = None
+        final_sql_query = None
+        final_sql_result = None
+
+        answer = ""
+        previous_feedback = ""
+        attempts_used = 0
+
+        start_time = time.perf_counter()
+
+        # =============================================
+        # PREPARE DYNAMIC SEMANTIC CONTEXT
+        # =============================================
+
+        semantic_context = (
+            semantic_context or ""
+        ).strip()
+
+        semantic_context_block = ""
+
+        if semantic_context:
+
+            semantic_context_block = f"""
+
+QUESTION-SPECIFIC SEMANTIC CONTEXT
+
+The following context has been selected for
+the current question from the domain-specific
+semantic layer.
+
+{semantic_context}
+
+SEMANTIC CONTEXT INSTRUCTIONS:
+
+- Use the selected tables, columns, terminology
+  and business rules to guide SQL generation.
+
+- Verify table and column names against the
+  actual database schema.
+
+- Preserve the specific clinical condition
+  requested by the user.
+
+- Treat associated categories as supporting
+  retrieval context, not clinically validated
+  equivalent terms.
+
+- Respect negation and protected entities.
+
+- Do not perform category expansion when
+  allow_category_expansion is false.
+
+- Distinguish candidate study records from
+  contextually verified clinical matches.
+
+- Preserve the evidence columns required
+  for subsequent semantic validation.
+
+- The selected context is not an exhaustive
+  representation of the database schema.
+
+- Retrieve additional schema information
+  when required by the question.
+
+END OF QUESTION-SPECIFIC SEMANTIC CONTEXT
+"""
+
+        logger.debug(
+            "\n=== SQL AGENT SEMANTIC CONTEXT ===\n"
+            "Dynamic semantic context supplied: %s\n"
+            "Semantic context characters: %s",
+            bool(semantic_context),
+            len(semantic_context)
+        )
+
+        if semantic_context:
+            logger.debug(
+                "\n=== DYNAMIC SEMANTIC CONTEXT ===\n"
+                "%s\n"
+                "=== END DYNAMIC SEMANTIC CONTEXT ===",
+                semantic_context
+            )
+
+        # =============================================
+        # SQL AGENT ATTEMPTS
+        # =============================================
+
+        for attempt in range(1, max_attempts + 1):
+
+            attempts_used = attempt
+
+            logger.info(
+                "\n=== SQL AGENT ATTEMPT %s/%s ===\n"
+                "Database: %s",
+                attempt,
+                max_attempts,
+                self.database_name
+            )
+
+            if attempt == 1:
+
+                agent_question = question
+
+            else:
+
+                agent_question = f"""
+Original question:
+{question}
+
+PREVIOUS ATTEMPT FEEDBACK:
+{previous_feedback}
+
+Correct the problems identified in the
+previous attempt.
+
+You MUST:
+
+- Verify the required tables and columns
+  against the actual database schema.
+
+- Apply the semantic definitions for
+  the selected database.
+
+- Generate a valid SQLite SELECT query.
+
+- Execute the query using sql_db_query.
+
+- Correct SQL errors before returning
+  a final answer.
+
+- If the previous result was truncated,
+  reduce the previous page size while
+  preserving the required evidence columns,
+  filters and deterministic ordering.
+
+- Do not repeat the same truncated query
+  with an unchanged page size.
+
+- Retrieve a separate candidate count
+  when required by the question or
+  applicable semantic rules.
+
+- Do not confuse a textual candidate count
+  with a verified semantic match count.
+
+- Answer the original question using
+  the available database evidence.
+
+- Clearly disclose incomplete evidence.
+
+Never invent tables, columns or results.
+"""
+
+            # =========================================
+            # ENRICH AGENT INPUT
+            # =========================================
+
+            if semantic_context_block:
+
+                agent_question = (
+                    agent_question
+                    + semantic_context_block
+                )
+
+            agent_question += """
+
+MANDATORY EXECUTION REQUIREMENT:
+
+Do not return a description of what you
+intend to do.
+
+After identifying the relevant schema,
+generate the SQL query and execute it
+using the sql_db_query tool.
+
+Do not finish with statements such as
+"I will generate the SQL query" or
+"I will execute the query".
+
+A final database answer must be based
+on actual SQL execution results.
+
+"""
+
+            logger.debug(
+                "\n=== SQL AGENT INPUT ===\n"
+                "%s\n"
+                "=== END SQL AGENT INPUT ===",
+                agent_question
+            )
+
+            attempt_start = time.perf_counter()
+
+            # =========================================
+            # INVOKE SQL AGENT
+            # =========================================
+
+            try:
+
+                result = self.agent.invoke({
+                    "input": agent_question
+                })
+
+            except Exception as exc:
+
+                previous_feedback = (
+                    f"Agent execution raised "
+                    f"{type(exc).__name__}: {exc}"
+                )
+
+                agent_errors.append({
+                    "attempt": attempt,
+                    "error_type": type(exc).__name__,
+                    "error": str(exc)
+                })
+
+                logger.error(
+                    "\n=== AGENT EXECUTION ERROR ===\n%s",
+                    previous_feedback
+                )
+
+                continue
+
+            elapsed = (
+                time.perf_counter() - attempt_start
+            )
+
+            # =========================================
+            # CAPTURE RAW INTERMEDIATE STEPS
+            # =========================================
+
+            steps = (
+                result.get("intermediate_steps") or []
+            )
+
+            all_intermediate_steps.extend(steps)
+
+            query_steps = [
+                (action, observation)
+                for action, observation in steps
+                if action.tool == "sql_db_query"
+            ]
+
+            all_query_steps.extend(query_steps)
+
+            sql_attempted = bool(all_query_steps)
+
+            # =========================================
+            # BUILD STRUCTURED EXECUTION HISTORY
+            # =========================================
+
+            current_execution_history = (
+                self.build_execution_history(
+                    query_steps=query_steps,
+                    attempt=attempt,
+                    starting_query_id=(
+                        len(execution_history) + 1
+                    )
+                )
+            )
+
+            execution_history.extend(
+                current_execution_history
+            )
+
+            current_executed_queries = [
+                record
+                for record in current_execution_history
+                if record["sql_executed"]
+            ]
+
+            current_complete_queries = [
+                record
+                for record in current_execution_history
+                if record["sql_executed"]
+                and record["result_complete"]
+            ]
+
+            current_truncated_queries = [
+                record
+                for record in current_execution_history
+                if record["result_truncated"]
+            ]
+
+            current_failed_queries = [
+                record
+                for record in current_execution_history
+                if not record["sql_executed"]
+            ]
+
+            # =========================================
+            # ATTEMPT DIAGNOSTICS
+            # =========================================
+
+            logger.info(
+                "\n=== ATTEMPT DIAGNOSTICS ===\n"
+                "Execution time: %.2f seconds\n"
+                "Intermediate steps: %s\n"
+                "SQL queries attempted: %s\n"
+                "SQL queries executed: %s\n"
+                "Complete SQL results: %s\n"
+                "Truncated SQL results: %s\n"
+                "Failed SQL executions: %s",
+                elapsed,
+                len(steps),
+                len(query_steps),
+                len(current_executed_queries),
+                len(current_complete_queries),
+                len(current_truncated_queries),
+                len(current_failed_queries)
+            )
+
+            logger.debug(
+                "\n=== SQL AGENT OUTPUT ===\n"
+                "%s\n"
+                "=== END SQL AGENT OUTPUT ===",
+                result.get("output")
+            )
+
+            # Display raw tool execution details.
+
+            for index, (action, observation) in enumerate(
+                steps,
+                start=1
+            ):
+
+                                logger.debug(
+                    "\n=== STEP %s ===\n"
+                    "Tool: %s\n"
+                    "Input: %s\n"
+                    "Observation: %s",
+                    index,
+                    action.tool,
+                    action.tool_input,
+                    str(observation)[:1000]
+                )
+
+            # =========================================
+            # STRUCTURED EXECUTION DIAGNOSTICS
+            # =========================================
+
+            logger.debug(
+                "\n=== STRUCTURED SQL EXECUTION HISTORY ==="
+            )
+
+            for record in current_execution_history:
+
+                logger.debug(
+                    "\nQuery ID: %s\n"
+                    "Attempt: %s\n"
+                    "SQL query: %s\n"
+                    "SQL executed: %s\n"
+                    "Result complete: %s\n"
+                    "Result truncated: %s\n"
+                    "Execution error: %s",
+                    record["query_id"],
+                    record["attempt"],
+                    record["query"],
+                    record["sql_executed"],
+                    record["result_complete"],
+                    record["result_truncated"],
+                    record["execution_error"]
+                )
+
+            # =========================================
+            # ASSESS FINAL SQL QUERY
+            # =========================================
+
+            final_execution = (
+                current_execution_history[-1]
+                if current_execution_history
+                else None
+            )
+
+            final_query_successful = bool(
+                final_execution
+                and final_execution["sql_executed"]
+                and final_execution["result_complete"]
+            )
+
+            # =========================================
+            # ASSESS GENERATED ANSWER
+            # =========================================
+
+            candidate_answer = str(
+                result.get("output") or ""
+            ).strip()
+
+            stopped_early = (
+                "agent stopped due to"
+                in candidate_answer.lower()
+            )
+
+            if stopped_early:
+
+                iteration_limit_reached = True
+
+            incomplete_answer = (
+                not candidate_answer
+                or stopped_early
+            )
+
+            # Preserve the original acceptance
+            # behaviour for Supervisor Graph.
+            #
+            # Semantic verification will be performed
+            # separately by the deterministic validator
+            # and Reflection Agent.
+
+            if (
+                final_query_successful
+                and not incomplete_answer
+            ):
+
+                sql_executed = True
+                answer_generated = True
+
+                accepted_attempt = attempt
+
+                answer = candidate_answer
+
+                final_sql_query = (
+                    final_execution["query"]
+                )
+
+                final_sql_result = (
+                    final_execution["result"]
+                )
+
+                logger.info(
+                    "\nSQL EXECUTION SUCCESSFUL\n"
+                    "Proposed answer generated.\n"
+                    "Semantic verification pending."
+                )
+
+                break
+
+            # =========================================
+            # PREPARE RETRY FEEDBACK
+            # =========================================
+
+            if not current_execution_history:
+
+                previous_feedback = (
+                    "The previous attempt terminated "
+                    "without executing a SQL query.\n\n"
+
+                    "Previous agent output:\n"
+                    f"{candidate_answer}\n\n"
+
+                    "Inspecting the database schema "
+                    "does not constitute SQL execution.\n"
+
+                    "Do not return a description of "
+                    "your intended actions.\n"
+
+                    "Generate a valid SQL SELECT query "
+                    "and execute it using sql_db_query "
+                    "before returning the answer."
+                )
+
+            elif not final_query_successful:
+
+                previous_feedback = (
+                    f"Previous SQL query:\n"
+                    f"{final_execution['query']}\n\n"
+                    f"SQL executed: "
+                    f"{final_execution['sql_executed']}\n"
+                    f"Result complete: "
+                    f"{final_execution['result_complete']}\n"
+                    f"Result truncated: "
+                    f"{final_execution['result_truncated']}\n"
+                    f"Execution error: "
+                    f"{final_execution['execution_error']}\n\n"
+                    f"Database response:\n"
+                    f"{str(final_execution['result'])[:2000]}"
+                )
+
+            else:
+
+                previous_feedback = (
+                    "SQL returned complete results, "
+                    "but the agent did not produce "
+                    "a complete proposed answer."
+                )
+
+            logger.debug(
+                "\n=== RETRY FEEDBACK ===\n"
+                "%s\n"
+                "=== END RETRY FEEDBACK ===",
+                previous_feedback
+            )
+
+        # =============================================
+        # HANDLE UNSUCCESSFUL ATTEMPTS
+        # =============================================
+
+        if not sql_executed:
+
+            answer = (
+                f"The SQL Agent could not produce "
+                f"a complete database answer after "
+                f"{attempts_used} attempts. "
+                f"No verified final answer is available."
+            )
+
+        # =============================================
+        # CONSOLIDATE EXECUTION METRICS
+        # =============================================
+
+        executed_queries = [
+            record
+            for record in execution_history
+            if record["sql_executed"]
+        ]
+
+        complete_queries = [
+            record
+            for record in execution_history
+            if record["sql_executed"]
+            and record["result_complete"]
+        ]
+
+        truncated_queries = [
+            record
+            for record in execution_history
+            if record["result_truncated"]
+        ]
+
+        failed_queries = [
+            record
+            for record in execution_history
+            if not record["sql_executed"]
+        ]
+
+        any_sql_executed = bool(executed_queries)
+
+        any_complete_result = bool(complete_queries)
+
+        accepted_execution_history = [
+            record
+            for record in execution_history
+            if record["attempt"] == accepted_attempt
+        ]
+
+        total_elapsed = (
+            time.perf_counter() - start_time
+        )
+
+        # =============================================
+        # FINAL EXECUTION DIAGNOSTICS
+        # =============================================
+
+        logger.info(
+            "\n=== SQL AGENT DIAGNOSTICS ===\n"
+            "Database: %s\n"
+            "Attempts used: %s\n"
+            "Accepted attempt: %s\n"
+            "SQL attempted: %s\n"
+            "SQL executed (legacy acceptance flag): %s\n"
+            "Any SQL executed: %s\n"
+            "Any complete SQL result: %s\n"
+            "Total intermediate steps: %s\n"
+            "Total SQL queries: %s\n"
+            "Successfully executed SQL queries: %s\n"
+            "Complete SQL results: %s\n"
+            "Truncated SQL results: %s\n"
+            "Failed SQL executions: %s\n"
+            "Answer generated: %s\n"
+            "Answer verified: %s\n"
+            "Agent stopped early: %s\n"
+            "Total execution time: %.2f seconds",
+            self.database_name,
+            attempts_used,
+            accepted_attempt,
+            sql_attempted,
+            sql_executed,
+            any_sql_executed,
+            any_complete_result,
+            len(all_intermediate_steps),
+            len(execution_history),
+            len(executed_queries),
+            len(complete_queries),
+            len(truncated_queries),
+            len(failed_queries),
+            answer_generated,
+            False,
+            iteration_limit_reached,
+            total_elapsed
+        )
+
+        logger.debug(
+            "\n=== SQL AGENT FINAL PROPOSED ANSWER ===\n"
+            "%s\n"
+            "=== END SQL AGENT FINAL PROPOSED ANSWER ===",
+            answer
+        )
+
+        # =============================================
+        # RETURN CONSOLIDATED SQL AGENT RESULT
+        # =============================================
+
+        return {
+
+            # Existing fields retained for compatibility.
+
+            "answer": answer,
             "source": "sql_database",
+            "database": self.database_name,
+            "intermediate_steps": all_intermediate_steps,
+            "sql_attempted": sql_attempted,
+            "sql_executed": sql_executed,
+            "attempts": attempts_used,
+            "execution_time": total_elapsed,
+
+            # New structured execution fields.
+
+            "execution_history": execution_history,
+            "accepted_execution_history": (
+                accepted_execution_history
+            ),
+            "accepted_attempt": accepted_attempt,
+            "final_sql_query": final_sql_query,
+            "final_sql_result": final_sql_result,
+
+            # Execution metrics.
+
+            "any_sql_executed": any_sql_executed,
+            "any_complete_result": any_complete_result,
+            "total_sql_queries": len(execution_history),
+            "successful_sql_executions": len(
+                executed_queries
+            ),
+            "complete_sql_results": len(
+                complete_queries
+            ),
+            "truncated_sql_results": len(
+                truncated_queries
+            ),
+            "failed_sql_executions": len(
+                failed_queries
+            ),
+
+            # Answer status.
+
+            "answer_generated": answer_generated,
+            "answer_verified": False,
+            "iteration_limit_reached": (
+                iteration_limit_reached
+            ),
+
+            # Agent-level errors.
+
+            "agent_errors": agent_errors
         }
