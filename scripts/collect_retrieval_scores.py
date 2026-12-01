@@ -81,16 +81,46 @@ def collect_retrieval_scores(
         # Retrieve candidates from dense and BM25
         candidates = retriever.retrieve_candidates(question)
 
-        # Resolve dense chunk IDs
-        candidates = resolve_dense_ids(
-            candidates,
-            chunk_lookup
-        )
+        if index == 1:
+            print("\n=== DENSE SCORE VERIFICATION ===")
 
-        # Merge duplicates after ID resolution
-        candidates = merge_duplicate_candidates(
-            candidates
-        )
+            for candidate in candidates:
+                distance = candidate.get(
+                    "metadata", {}
+                ).get("distance")
+
+                if distance is not None:
+                    print(
+                        "Distance:", distance,
+                        "| Dense score:",
+                        candidate["vector_score"],
+                        "| BM25 score:",
+                        candidate["bm25_score"]
+                    )
+
+            print("Total unique candidates:", len(candidates))
+
+        # Validate persistent chunk identifiers
+        for candidate in candidates:
+            chunk_id = candidate.get("chunk_id")
+
+            if not chunk_id or chunk_id.startswith(
+                ("dense::", "sparse::")
+            ):
+                raise ValueError(
+                    f"{question_id}: Invalid chunk ID: {chunk_id}"
+                )
+
+        # Validate that candidates are unique
+        candidate_ids = [
+            candidate["chunk_id"]
+            for candidate in candidates
+        ]
+
+        if len(candidate_ids) != len(set(candidate_ids)):
+            raise ValueError(
+                f"{question_id}: Duplicate candidate IDs"
+            )
 
         labelled_ids = set(item.get("relevance_scores", {}))
 
@@ -123,15 +153,15 @@ def collect_retrieval_scores(
 
             formatted_candidates.append({
                 "chunk_id": chunk_id,
-                "vector_score": candidate.get(
-                    "vector_score", 0.0
-                ),
-                "bm25_score": candidate.get(
-                    "bm25_score", 0.0
-                ),
-                "relevance": relevance_scores.get(
-                    chunk_id
-                )
+                "distance": candidate.get("metadata", {}).get("distance"),
+                "vector_score": candidate.get("vector_score", 0.0),
+                "bm25_score": candidate.get("bm25_score", 0.0),
+
+                # Retrieval membership
+                "retrieved_by_dense": candidate["retrieved_by_dense"],
+                "retrieved_by_bm25": candidate["retrieved_by_bm25"],
+
+                "relevance": relevance_scores.get(chunk_id)
             })
 
         results.append({
@@ -278,19 +308,24 @@ if __name__ == "__main__":
     dense_retriever = LangChainChromaRetriever(
         collection_name="nihr_rag",
         persist_directory="./data/chroma_db",
+        embedding_model="text-embedding-3-small",
         k=20,
+        search_type="similarity"
     )
 
     sparse_retriever = BM25LangChainRetriever(
         chunks=website_chunks,
-        top_k=20
+        top_k=20,
+        remove_stop_words=False
     )
 
     retriever = HybridRetriever(
         dense_retriever=dense_retriever,
         sparse_retriever=sparse_retriever,
+        dense_weight=0.6,
+        sparse_weight=0.4,
         candidate_k=20,
-        top_k=3,
+        top_k=3
     )
 
     main(retriever, website_chunks)

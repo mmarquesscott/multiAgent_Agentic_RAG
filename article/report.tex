@@ -7,10 +7,12 @@
 \usepackage{tabularx}
 \usepackage{array}
 \usepackage{xltabular}
+
 \usepackage[
     backend=biber
 ]{biblatex}
 \addbibresource{lit.bib}
+
 \usepackage[table]{xcolor}
 \usepackage{microtype}
 \setlength{\emergencystretch}{3em}
@@ -29,7 +31,7 @@
 
 \begin{document}
 
-\title{Health and Care Domain-Specific Multi-agent RAG Framework with Semantic Normalization}
+\title{Health and Care Domain-Specific Multi-agent RAG Framework with Semantic Normalisation}
 \author{Marlene Scott}
 \institute{University of Leeds, Digital Education Service, ODL MSc in AI, UK.}
 \date{June 2026}
@@ -38,8 +40,8 @@
 \maketitle
 
 \begin{abstract}
-    This study presents a domain-specific multi-agent Retrieval Augmented Generation (RAG) framework for health and care research in the UK. Navigating the UK health and care research ecosystem is notorious complex, requiring researchers to access various digital systems to registry studies, secure funding,  obtain approvals, manage volunteers recruitment, monitor the study performance and oversee study closure. To address this difficulty, the proposed framework aggregates disparate websites, Google sites, PDF documents and structured databases providing researchers a system to allow them the use of natural language to obtain guidance across the entire study lifecycle. Depending the type of queries, the results can be dynamically presented in natural language responses or structured reports, reducing administrative burden and enhancing study oversight.
-    
+    This study presents a domain-specific multi-agent Retrieval Augmented Generation (RAG) framework for health and care research in the UK. Navigating the UK health and care research ecosystem is notorious complex, requiring researchers to access various digital systems to registry studies, secure funding,  obtain approvals, manage volunteers recruitment, monitor the study performance and oversee study closure. To address this difficulty, the proposed framework aggregates from authoritative UK health and care sources—comprising five websites (including Google Sites and PDF documentation) processed into 6,325 unique textual chunks, alongside 13.5 million relational records distributed across two structured databases. Domain adaptation is achieved through a semantic normalisation module incorporating 1,009 domain-specific terms, paired with database semantic layers derived from organisational data dictionaries. Enabling natural language queries across the entire study lifecycle, the system dynamically tailors its output into conversational guidance or structured reports depending on query complexity. The framework is evaluated against a complexity-stratified benchmark of 120 domain-specific questions assessing retrieval effectiveness, SQL correctness, answer accuracy, and the impact of agent-based reflection. Ultimately, this approach reduces administrative burden and enhances oversight across the research lifecycle.
+
     \keywords{RAG, multi-agent, data mining, agentic RAG, domain-specific RAG, semantic normalization, UK health and care research.}
 \end{abstract}
 
@@ -94,7 +96,7 @@
 \begin{xltabular}{\textwidth}{
     |>{\centering\arraybackslash}p{3.0 cm}
     |>{\centering\arraybackslash}p{1.3cm}
-    |>{\centering\arraybackslash}X
+    |>{\centering\arraybackslash}p{2.0cm}
     |>{\centering\arraybackslash}X
     |>{\centering\arraybackslash}X|
 }
@@ -115,7 +117,7 @@
 MAIN-RAG \cite{chang2025mainrag} 
 & Multi-agent 
 & Dense retrieval
-& Scientific Exams and Open Domain 
+& Open Domain 
 & Not reported\\ \hline
 
 HM-RAG \cite{Liu2025HM-RAG} 
@@ -124,15 +126,15 @@ HM-RAG \cite{Liu2025HM-RAG}
 & Multi-domain 
 & Not reported\\ \hline
 
-An Agentic AI Framework to Hybrid RAG and Text-to-SQL \cite{Kumar2026AutonomousMultiAgent} 
+Hybrid RAG \& Text-to-SQL \cite{Kumar2026AutonomousMultiAgent} 
 & Multi-agent 
-& Hybrid 
+& Hybrid retrieval
 & Cross domain 
 & Not reported \\ \hline
 
 SQuAI  \cite{besrour2025squai} 
 & Multi-agent 
-& Sparse/ Dendse/ or hybrid  
+& Hybrid retrieval
 & Cross-domain 
 & Not reported\\ \hline
 
@@ -149,22 +151,22 @@ AURA \cite{Jain2026AgenticRAG}
 & Not reported \\ \hline
 
 AutoDoc-RAG \cite{Zhang2025DomainSpecificRAG} 
-& No (modular pipeline)
+& Modular pipeline
 & Dense retrieval 
 & Yes (Automotive Manuals)
 & Semantic Normalization \\ \hline
 
 CDE-Mapper \cite{gilani2025cde}
-& No (modular pipeline)
-& Hybrid: Dense and sparse retrieval
+& Modular pipeline
+& Hybrid retrieval
 & Yes (Healthcare)
 & Semantic Normalization \\ 
 \hline
 
 NIHR-RAG 
 & Multi-agent 
-& Router-based multi-source hybrid retrieval 
-& Yes (UK Health and Care Research)
+& Hybrid retrieval 
+& Yes (Healthcare Research)
 & Semantic Normalization \\ 
 \hline
 
@@ -173,7 +175,6 @@ NIHR-RAG
     
 \FloatBarrier
 
-\clearpage
 \section{Methodology}
 
     The following framework is intended as a tool to support health and care researchers to search information required to set up and run a study in UK using natural language. The application of a multi-agent RAG enhances the data collection from disparate websites and adds way to engage with NIHR through its databases to monitor their studies. The overall architecture comprises four specialised agents to route the query to the most appropriate source of information, capture information from a database, capture from websites, and to rewrite a question if the context retrieved receives a poor grade. The architecture is presented in the figure (Figure \ref{fig:RAGArchitecture}). The aim of this project is to improve the accuracy, relevance, and reliability of search with AI-generated responses by grounding them in information retrieved from external knowledge sources.
@@ -189,6 +190,8 @@ NIHR-RAG
 
     NIHR-RAG presents a module that prepared and index information extracted from the websites for efficient retrieval. A crawler combines Playwright for asynchronous webpage navigation and dynamic content rendering with BeautifoulSoup for HTML parsing and content extraction, enabling the collection of textual information from websites, facilitating the extraction of information from Google Sites pages present in the NIHR website. The content is then cleanead and divided into chunks. Three chunking strategies, fixed, token, and semantic, are available to offer flexibility to process different information structures and to evaluate their impact on retrieval accuracy and context relevance. The chunks are then embedded and stored in Chroma vector to allow dense retrieval.
 
+\subsection{Extracting information }
+
 \subsection{Hybrid retrieval}
 
     The multi-agent RAG framework employs a hybrid retrieval approach that combines dense and sparse retrieval methods. The dense retrieval uses the Chroma vector embeddings to capture semantic similarity between queries and extracted information, but can miss piece of information that contain exact query terms but lack overall semantic similarity. This can represent a critical weakness: recall, that measures the fraction of relevant information retrieved in the top-k results \cite{Weinberg2026}. The sparse method BM25 provides a lexical relevance score capturing exact terminology. This combination allows the system to effectively retrieve relevant information from both structured and unstructured sources. However, the two retrieval methods produce relevant scores on different numerical scales, which can lead to bias in the final ranking. 
@@ -197,13 +200,15 @@ NIHR-RAG
 
     Following the normalization, a weighted score fusion mechanism combines dense vector similarity and sparse BM25 retrieval scores to produce a final ranking of retrieved chunks. The  optimal fusion weights was defined by testing eleven configurations evaluating 75 questions automatically generated from chunks selected ramdomly using LangChain and OpenAI. Each generated question was manually reviewed to ensure its relevance and suitability for evaluation. The relevance of the retrieved chunks was assessed using LLM-as-a-Judge - OpenAI's GPT-4.1-mini to assign relevance scores based on the relationship between each question and its retrieved chunks. The following relevance scale was adopted: 0 (irrelevant), 1 (partially relevant), and 2 (highly relevant). In total, 388 unique question–chunk pairs were evaluated, and the results were used to calculate Precision@3 and normalised Discounted Cumulative Gain (nDCG@3) across the eleven fusion configurations.
     
-    Table \ref{tab:retrieval_comparison} presents the retrieval performance obtained from this evaluation. The hybrid configuration with $\alpha=0.8$ and $\beta=0.2$ achieved the highest Precision@3 (0.7689), while dense-only retrieval ($\alpha=1.0$, $\beta=0.0$) achieved the highest nDCG@3 (0.8601). The selected hybrid configuration also demonstrated comparable ranking effectiveness, achieving an nDCG@3 of 0.8579. Given the marginal difference in nDCG@3 between these configurations, the weighting of $\alpha=0.8$ and $\beta=0.2$ was selected for the proposed architecture, as it maximised retrieval precision while preserving the contribution of sparse retrieval to the hybrid approach.
+    An evaluation on the retrieval performance shows that the hybrid configuration with $\alpha=0.8$ and $\beta=0.2$ achieved the highest Precision@3 (0.7689), while dense-only retrieval ($\alpha=1.0$, $\beta=0.0$) achieved the highest nDCG@3 (0.8601). The selected hybrid configuration also demonstrated comparable ranking effectiveness, achieving an nDCG@3 of 0.8579. Given the marginal difference in nDCG@3 between these configurations, the weighting of $\alpha=0.8$ and $\beta=0.2$ was selected for the proposed architecture, as it maximised retrieval precision while preserving the contribution of sparse retrieval to the hybrid approach.
     
     The final retrieval score is calculated using the best dense and sparse weights as follows:
     \begin{equation}
     S_{\text{hybrid}} = \alpha S_{\text{dense}} + \beta S_{\text{BM25}}
     \label{eq:hybrid_score}
     \end{equation}
+
+\iffalse
 
 \clearpage
 \begingroup
@@ -249,7 +254,7 @@ NIHR-RAG
 \hline
 \end{xltabular}   
 \FloatBarrier
-
+\fi
 
 \subsection{Semantic normalization}
 

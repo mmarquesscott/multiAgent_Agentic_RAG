@@ -33,6 +33,22 @@ def calculate_fusion_for_all_questions(dataset, alpha, top_k):
         question_id = item["question_id"]
         candidates = item["candidates"]
 
+        # Pure BM25 baseline
+        if alpha == 0.0:
+            candidates = [
+                candidate for candidate in candidates
+                if candidate["retrieved_by_bm25"]
+            ]
+
+        # Pure dense baseline
+        elif alpha == 1.0:
+            candidates = [
+                candidate for candidate in candidates
+                if candidate["retrieved_by_dense"]
+            ]
+
+        # Hybrid configurations retain the combined candidate pool
+
         scored_candidates = []
 
         for candidate in candidates:
@@ -42,9 +58,12 @@ def calculate_fusion_for_all_questions(dataset, alpha, top_k):
 
             scored_candidates.append({
                 "chunk_id": candidate["chunk_id"],
+                "distance": candidate.get("distance"),
                 "vector_score": candidate["vector_score"],
                 "bm25_score": candidate["bm25_score"],
-                "fusion_score": round(fusion_score, 6),
+                "retrieved_by_dense": candidate["retrieved_by_dense"],
+                "retrieved_by_bm25": candidate["retrieved_by_bm25"],
+                "fusion_score": fusion_score,
                 "relevance": candidate.get("relevance")
             })
 

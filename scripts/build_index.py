@@ -132,6 +132,17 @@ def main():
         )
         return
 
+    failed_embeddings = sum(
+        embedding is None
+        for embedding in embeddings
+    )
+
+    if failed_embeddings > 0:
+        raise RuntimeError(
+            f"Indexing stopped: {failed_embeddings} "
+            "embeddings failed to generate."
+        )
+
     vector_store.add_chunks(
         chunks=all_chunks,
         embeddings=embeddings,

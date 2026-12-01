@@ -40,21 +40,19 @@ for chunk_id in list(chunk_lookup.keys())[:5]:
     print(repr(chunk_id))
 
 # Collect distinct top-1 results across all fusion weights.
-fusion_results = load_json(DATA / "fusion_results.json")
 
-pairs = set()
+# Load missing relevance judgements
+missing_judgments = load_json(
+    DATA / "missing_relevance_judgments.json"
+)
 
-for configuration in fusion_results:
-    for question_result in configuration["questions"]:
-        question_id = question_result["question_id"]
+# Collect unique missing question-chunk pairs
+pairs = {
+    (item["question_id"], str(item["chunk_id"]))
+    for item in missing_judgments
+}
 
-        for candidate in question_result["top_candidates"][:3]:
-            chunk_id = str(candidate["chunk_id"])
-            pairs.add((question_id, chunk_id))
-
-print(f"Unique Top-3 pairs: {len(pairs)}")
-
-print("Unique question-chunk pairs:", len(pairs))
+print("Missing relevance judgements:", len(pairs))
 
 for qid, chunk_id in sorted(pairs)[:5]:
     print(
@@ -122,10 +120,18 @@ def judge_relevance(question, content):
         "reason": str(result.get("reason", ""))
     }
 
-for qid, chunk_id in sorted(pairs):
+total_pairs = len(pairs)
+
+for index, (qid, chunk_id) in enumerate(
+    sorted(pairs), start=1
+):
     key = json.dumps([qid, chunk_id])
 
-    if key in judgments:
+    if (
+        key in judgments
+        and type(judgments[key].get("relevance")) is int
+        and judgments[key]["relevance"] in (0, 1, 2)
+    ):
         continue
 
     question = question_lookup.get(qid)
@@ -156,6 +162,7 @@ for qid, chunk_id in sorted(pairs):
     )
 
     print(
+        f"[{index}/{total_pairs}] "
         f"{qid}: relevance={judgment['relevance']}"
     )
 

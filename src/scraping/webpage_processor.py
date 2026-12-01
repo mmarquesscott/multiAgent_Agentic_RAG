@@ -89,7 +89,7 @@ class WebpageProcessor:
             all_chunks.extend(chunks)
             
         #global dedupe across pages by hashing chunk content
-        deduped_chunks = self.dedupe_chunks_global(all_chunks)
+        deduped_chunks = self.dedupe_chunks_by_content(all_chunks)
 
         print(
             f"Created {len(all_chunks)} chunks, "
@@ -98,7 +98,7 @@ class WebpageProcessor:
 
         return deduped_chunks
 
-    def dedupe_chunks_global(self, chunks: list["DocumentChunk"]) -> list["DocumentChunk"]:
+    def dedupe_chunks_by_content(self, chunks: list["DocumentChunk"]) -> list["DocumentChunk"]:
         """
         Deduplicate chunks globally (across all pages) by hashing canonical content.
         Keeps the first occurrence, drops later duplicates.

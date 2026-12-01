@@ -26,7 +26,7 @@
   "tables": [
     {
       "table": "Study",
-      "description": "Denormalized study-level reporting entity in the Central Portfolio Management System (CPMS) combining core Study attributes with resolved lookup names, organizational network leads, and human-readable regulatory/infrastructure flags.",
+      "description": "Partially denormalised study-level reporting entity in the Central Portfolio Management System (CPMS), combining core Study attributes with resolved lookup names, organisational network leads, and human-readable regulatory and infrastructure flags.",
       "grain": "One row represents one research study, uniquely identified by Id (StudyID).",
       "query_rules": [
         "Study.Id is the primary key and uniquely identifies each study.",

@@ -109,10 +109,16 @@ class HybridRetriever:
         # Depending on  the Chroma wrapper, this method may be
         # retrieve(), invoke(), or search().
         if hasattr(self.dense_retriever, "retrieve"):
-            docs = self.dense_retriever.retrieve(query)
+            docs = self.dense_retriever.retrieve(
+                query,
+                k=self.candidate_k
+            )
 
         elif hasattr(self.dense_retriever, "invoke"):
-            docs = self.dense_retriever.invoke(query)
+            docs = self.dense_retriever.invoke(
+                query,
+                k=self.candidate_k
+            )
 
         else:
             raise AttributeError(
@@ -193,6 +199,8 @@ class HybridRetriever:
                 "metadata": metadata,
                 "vector_score": score,
                 "bm25_score": 0.0,
+                "retrieved_by_dense": True,
+                "retrieved_by_bm25": False,
             })
 
         return results
@@ -252,6 +260,8 @@ class HybridRetriever:
                         0.0
                     )
                 ),
+                "retrieved_by_dense": False,
+                "retrieved_by_bm25": True,
             })
 
         return sparse_candidates
@@ -282,6 +292,8 @@ class HybridRetriever:
                 "metadata": item["metadata"],
                 "vector_score": item["vector_score"],
                 "bm25_score": 0.0,
+                "retrieved_by_dense": True,
+                "retrieved_by_bm25": False,
             }
 
         # Merge sparse results
@@ -294,6 +306,8 @@ class HybridRetriever:
                 candidates[chunk_id]["bm25_score"] = (
                     item["bm25_score"]
                 )
+
+                candidates[chunk_id]["retrieved_by_bm25"] = True
 
                 # Merge metadata
                 candidates[chunk_id][
@@ -310,7 +324,10 @@ class HybridRetriever:
                     "metadata": item["metadata"],
                     "vector_score": 0.0,
                     "bm25_score": item["bm25_score"],
+                    "retrieved_by_dense": False,
+                    "retrieved_by_bm25": True,
                 }
+
 
         # Calculate fused score
         for item in candidates.values():
@@ -362,6 +379,26 @@ class HybridRetriever:
             query
         )
 
+        logger.debug(
+            "Configured candidate_k: %s",
+            self.candidate_k
+        )
+
+        logger.debug(
+            "Dense candidates retrieved: %s",
+            len(dense_results)
+        )
+
+        logger.debug(
+            "Sparse candidates retrieved: %s",
+            len(sparse_results)
+        )
+
+        logger.debug(
+            "Final top_k: %s",
+            final_k
+        )
+
         ranked_results = self._fuse_results(
             dense_results,
             sparse_results
@@ -390,6 +427,8 @@ class HybridRetriever:
                 "bm25_score": item["bm25_score"],
                 "final_score": item["final_score"],
                 "retrieval_method": "hybrid",
+                "retrieved_by_dense": item["retrieved_by_dense"],
+                "retrieved_by_bm25": item["retrieved_by_bm25"],
             })
 
             # ---------------------------------
@@ -424,15 +463,22 @@ class HybridRetriever:
 
         return final_documents
 
+
+
     def retrieve_candidates(self, query: str):
-        """Return candidates before weighted fusion and top-k filtering."""
+        """
+        Return candidates before weighted fusion
+        and top-k filtering.
+        """
 
         dense_results = self._retrieve_dense(query)
         sparse_results = self._retrieve_sparse(query)
 
         candidates = {}
 
+        # Add dense candidates
         for item in dense_results:
+
             chunk_id = item["chunk_id"]
 
             candidates[chunk_id] = {
@@ -442,17 +488,29 @@ class HybridRetriever:
                 "vector_score": float(
                     item.get("vector_score", 0.0)
                 ),
-                "bm25_score": 0.0
+                "bm25_score": 0.0,
+
+                # CHANGE 1: Dense retrieval
+                "retrieved_by_dense": True,
+                "retrieved_by_bm25": False,
             }
 
+        # Merge BM25 candidates
         for item in sparse_results:
+
             chunk_id = item["chunk_id"]
 
             if chunk_id in candidates:
+
                 candidates[chunk_id]["bm25_score"] = float(
                     item.get("bm25_score", 0.0)
                 )
+
+                # CHANGE 2: Retrieved by both retrievers
+                candidates[chunk_id]["retrieved_by_bm25"] = True
+
             else:
+
                 candidates[chunk_id] = {
                     "chunk_id": chunk_id,
                     "document": item["document"],
@@ -460,7 +518,11 @@ class HybridRetriever:
                     "vector_score": 0.0,
                     "bm25_score": float(
                         item.get("bm25_score", 0.0)
-                    )
+                    ),
+
+                    # CHANGE 3: BM25-only retrieval
+                    "retrieved_by_dense": False,
+                    "retrieved_by_bm25": True,
                 }
 
         return list(candidates.values())

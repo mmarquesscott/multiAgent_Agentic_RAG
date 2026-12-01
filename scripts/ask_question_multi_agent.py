@@ -51,15 +51,178 @@ def create_rag_agent():
     website_dense_retriever = LangChainChromaRetriever(
         collection_name="nihr_rag",
         persist_directory="./data/chroma_db",
-        k=3,                
+        embedding_model="text-embedding-3-small",
+        k=20,
+        search_type="similarity"                
     )
+
+    sample = website_dense_retriever.vector_store.get(
+        limit=3,
+        include=["metadatas"]
+    )
+
+    collection = website_dense_retriever.vector_store._collection
+
+    print("\n=== EMBEDDING MODEL VERIFICATION ===")
+
+    print(
+        "Query embedding model:",
+        website_dense_retriever.embeddings.model
+    )
+
+    embedding_sample = website_dense_retriever.vector_store.get(
+        limit=1,
+        include=["embeddings"]
+    )
+
+    print(
+        "Stored embedding dimensions:",
+        len(embedding_sample["embeddings"][0])
+    )
+
+    print(
+        "Total indexed chunks:",
+        website_dense_retriever.vector_store._collection.count()
+    )    
+
+    print("\n=== CHROMA CONFIGURATION ===")
+    print("Collection name:", collection.name)
+    print("Metadata:", collection.metadata)
+    print(
+        "Configuration:",
+        getattr(collection, "configuration", None)
+    )
+
+    print("\n=== CHROMA STORED RECORDS ===")
+
+    metadata_sample = website_dense_retriever.vector_store.get(
+        limit=3,
+        include=["metadatas"]
+    )
+
+    for record_id, metadata in zip(
+        metadata_sample["ids"],
+        metadata_sample["metadatas"]
+    ):
+        print("Chroma ID:", record_id)
+        print("Metadata:", metadata)
+
+    # Temporary test
+    docs = website_dense_retriever.retrieve(
+        "What is the role of the NIHR RDN?",
+        k=6
+    )
+
+    print("\n=== DENSE RETRIEVAL TEST ===")
+
+    for rank, doc in enumerate(docs, start=1):
+
+        print(f"\nRank: {rank}")
+        print("Document ID:", getattr(doc, "id", None))
+        print("Metadata:", doc.metadata)
+        print("Distance:", doc.metadata.get("distance"))
+        print("Content:", doc.page_content[:150])
     
     # Sparse retrievers - BM25
     website_chunks = load_website_chunks()
     website_sparse_retriever = BM25LangChainRetriever(
         chunks=website_chunks,
-        top_k=3
+        top_k=20,
+        remove_stop_words=False
     )
+
+    query = "What is the role of the NIHR RDN?"
+
+    bm25 = website_sparse_retriever.retriever.vectorizer
+
+    print("\n=== BM25 TOKENISATION VERIFICATION ===")
+
+    tokens = website_sparse_retriever._tokenize_query(query)
+
+    print("Query tokens:", tokens)
+
+    for term in ["NIHR", "nihr", "RDN", "rdn", "rdn?"]:
+        print(f"{term}: IDF = {bm25.idf.get(term)}")
+
+
+    from collections import Counter
+
+    print("\n=== BM25 DUPLICATE VERIFICATION ===")
+
+    chunk_ids = [
+        doc.metadata["chunk_id"]
+        for doc in website_sparse_retriever.documents
+    ]
+
+    counts = Counter(chunk_ids)
+
+    duplicates = {
+        chunk_id: count
+        for chunk_id, count in counts.items()
+        if count > 1
+    }
+
+    print("Total documents:", len(chunk_ids))
+    print("Unique chunk IDs:", len(counts))
+    print("IDs with duplicates:", len(duplicates))
+    print("Excess entries:", len(chunk_ids) - len(counts))
+
+    for chunk_id, count in list(duplicates.items())[:10]:
+        print(f"{count} occurrences: {chunk_id}")
+
+    bm25 = website_sparse_retriever.retriever.vectorizer
+
+    print("\n=== BM25 CONFIGURATION ===")
+
+    print("Algorithm:", type(bm25).__name__)
+    print("k1:", bm25.k1)
+    print("b:", bm25.b)
+    print("Epsilon:", bm25.epsilon)
+    print("Corpus size:", bm25.corpus_size)
+    print("Average document length:", bm25.avgdl)    
+
+    print("\n=== CORPUS VERIFICATION ===")
+
+    chroma_ids = set(
+        website_dense_retriever.vector_store.get(
+            include=[]
+        )["ids"]
+    )
+
+    bm25_ids = {
+        doc.metadata["chunk_id"]
+        for doc in website_sparse_retriever.documents
+    }
+
+    print("Chroma chunks:", len(chroma_ids))
+    print("BM25 chunks:", len(bm25_ids))
+
+    print("Common chunks:", len(chroma_ids & bm25_ids))
+
+    print("Chroma-only chunks:", len(chroma_ids - bm25_ids))
+
+    print("BM25-only chunks:", len(bm25_ids - chroma_ids))
+
+    print("Identical chunk ID sets:", chroma_ids == bm25_ids)
+
+    print("\n=== BM25 RETRIEVAL TEST ===")
+
+    sparse_results = website_sparse_retriever.search(
+        "What is the role of the NIHR RDN?",
+        top_k=6,
+        normalize_scores=True
+    )
+
+    for rank, result in enumerate(sparse_results, start=1):
+
+        print(f"\nRank: {rank}")
+        print("Chunk ID:", result.get("chunk_id"))
+        print("Metadata:", result.get("metadata"))
+        print("BM25 score:", result.get("bm25_score"))
+        print("Normalised score:", result.get("bm25_score_norm"))
+        print("Content:", result["document"][:150])
+
+
 
     logger.info("Loading hybrid retriever...")
 
@@ -68,8 +231,102 @@ def create_rag_agent():
         sparse_retriever=website_sparse_retriever,
         dense_weight=0.6,
         sparse_weight=0.4,
-        top_k=3
+        top_k=3,
+        candidate_k=20
     )
+
+    print("\n=== HYBRID RETRIEVAL CONFIGURATION ===")
+
+    print("Embedding model:",
+        website_dense_retriever.embeddings.model)
+
+    print("Chroma metric:",
+        website_dense_retriever.vector_store._collection.metadata)
+
+    print("Dense default k:",
+        website_dense_retriever.k)
+
+    print("BM25 default k:",
+        website_sparse_retriever.top_k)
+
+    print("Stop-word removal:",
+        website_sparse_retriever.remove_stop_words)
+
+    print("Dense weight:",
+        website_retriever.dense_weight)
+
+    print("BM25 weight:",
+        website_retriever.sparse_weight)
+
+    print("Candidate k:",
+        website_retriever.candidate_k)
+
+    print("Final top-k:",
+        website_retriever.top_k)
+
+    bm25 = website_sparse_retriever.retriever.vectorizer
+
+    print("BM25 algorithm:", type(bm25).__name__)
+    print("BM25 k1:", bm25.k1)
+    print("BM25 b:", bm25.b)
+    print("BM25 epsilon:", bm25.epsilon)
+    print("BM25 corpus size:", bm25.corpus_size)
+    print("BM25 average document length:", bm25.avgdl)    
+
+    print("\n=== CORPUS VERIFICATION ===")
+
+    chroma_ids = set(
+        website_dense_retriever.vector_store.get(
+            include=[]
+        )["ids"]
+    )
+
+    bm25_ids = {
+        doc.metadata["chunk_id"]
+        for doc in website_sparse_retriever.documents
+    }
+
+    print("Chroma chunks:", len(chroma_ids))
+    print("BM25 chunks:", len(bm25_ids))
+
+    print("Common chunks:", len(chroma_ids & bm25_ids))
+
+    print("Chroma-only chunks:", len(chroma_ids - bm25_ids))
+
+    print("BM25-only chunks:", len(bm25_ids - chroma_ids))
+
+    print("Identical chunk ID sets:", chroma_ids == bm25_ids)
+
+    # ==========================================
+    # HYBRID RETRIEVAL TEST
+    # ==========================================
+
+    query = "What is the role of the NIHR RDN?"
+
+    results = website_retriever.retrieve(query, k=40)
+
+    print("\n=== FINAL HYBRID RETRIEVAL TEST ===")
+    print("Total final chunks:", len(results))
+
+    for rank, doc in enumerate(results, start=1):
+
+        print(f"\nRank: {rank}")
+
+        print("Chunk ID:", doc.metadata.get("chunk_id"))
+
+        print("Distance:", doc.metadata.get("distance"))
+
+        print("Dense score:", doc.metadata.get("vector_score"))
+
+        print("BM25 score:", doc.metadata.get("bm25_score"))
+
+        print("Final score:", doc.metadata.get("final_score"))
+
+        print("Content:", doc.page_content[:200])
+
+    # ==========================================
+    # END OF HYBRID RETRIEVAL TEST
+    # ==========================================    
 
     #connecting to CPMS database
     cpms_agent = SQLAgent(

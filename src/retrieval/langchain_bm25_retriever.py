@@ -2,6 +2,8 @@ from typing import List, Dict, Any, Optional
 
 from langchain_community.retrievers import BM25Retriever
 from langchain_core.documents import Document
+from sklearn.feature_extraction.text import ENGLISH_STOP_WORDS
+import re
 
 
 class BM25LangChainRetriever:
@@ -20,17 +22,43 @@ class BM25LangChainRetriever:
     def __init__(
         self,
         chunks,
-        top_k: int = 5
+        top_k: int = 5,
+        remove_stop_words: bool = False
     ):
         self.chunks = chunks
         self.top_k = top_k
+        self.remove_stop_words = remove_stop_words
 
         # Convert DocumentChunk objects to LangChain Documents
-        self.documents = self._convert_chunks_to_documents(chunks)
+        documents = self._convert_chunks_to_documents(chunks)
+
+        unique_documents = {}
+
+        for doc in documents:
+            chunk_id = doc.metadata.get("chunk_id")
+
+            if not chunk_id:
+                raise ValueError("Missing chunk identifier")
+
+            if chunk_id in unique_documents:
+                if unique_documents[chunk_id].page_content != doc.page_content:
+                    raise ValueError(
+                        f"Different content for chunk ID: {chunk_id}"
+                    )
+            else:
+                unique_documents[chunk_id] = doc
+
+        self.documents = list(unique_documents.values())
 
         # Build LangChain BM25 retriever
         self.retriever = BM25Retriever.from_documents(
-            self.documents
+            self.documents,
+            preprocess_func=self._tokenize_query,
+            bm25_params={
+                "k1": 1.5,
+                "b": 0.75,
+                "epsilon": 0.25
+            }
         )
 
         self.retriever.k = top_k
@@ -65,13 +93,24 @@ class BM25LangChainRetriever:
 
         return documents
 
-    def _tokenize_query(self, query: str) -> List[str]:
-        """
-        Tokenise query in a way compatible with LangChain's default BM25 preprocessing.
-        """
+    def _tokenize_query(self, text: str) -> List[str]:
 
-        # LangChain's default preprocessing is essentially whitespace splitting.
-        return query.lower().split()
+        tokens = re.findall(r"\b\w+\b", text.lower())
+
+        if self.remove_stop_words:
+
+            protected_terms = {
+                "no", "not", "nor", "never", "without"
+            }
+
+            stop_words = ENGLISH_STOP_WORDS - protected_terms
+
+            tokens = [
+                token for token in tokens
+                if token not in stop_words
+            ]
+
+        return tokens
 
     def search(
         self,
@@ -163,9 +202,6 @@ class BM25LangChainRetriever:
     def _minmax_normalize(
         scores: List[float]
     ) -> List[float]:
-        """
-        Normalize a list of scores to [0, 1].
-        """
 
         if not scores:
             return []
@@ -173,7 +209,11 @@ class BM25LangChainRetriever:
         minimum = min(scores)
         maximum = max(scores)
 
-        if maximum == minimum:
+        if minimum == maximum:
+
+            if maximum == 0.0:
+                return [0.0 for _ in scores]
+
             return [1.0 for _ in scores]
 
         return [
