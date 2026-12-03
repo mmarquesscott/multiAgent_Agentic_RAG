@@ -3,11 +3,6 @@ import re
 from pathlib import Path
 
 
-import json
-import re
-from pathlib import Path
-
-
 class SemanticContextSelector:
 
     BPOR_SEMANTIC_COLUMN_MAPPING = {
@@ -85,6 +80,153 @@ class SemanticContextSelector:
             "contextually verified clinical matches."
         ),
     ]
+
+    # Candidate retrieval only: a match does not establish rule applicability.
+    RULE_GROUP_PATTERNS = {
+        "sample_size": r"sample size|recruitment target|target sample|plannedSampleSize|ukSampleSize|targetSampleSize|sampleSize\w*",
+        "recruitment_status": r"recruiting|recruitment status|open to recruitment|accepting participants|completed|stopped|status",
+        "study_type": r"interventional|observational|study type|studyType|studyDesign|designType|registry|expanded access",
+        "clinical_phase": r"\bphase\b|early_phase1",
+        "participant_eligibility": r"eligib|inclusion|exclusion|\bage\b|years old|female|male|women|men|healthy volunteers|participants(?:Sex|AgeRange|MinAge|MaxAge|Type|InclusionCriteria|ExclusionCriteria)",
+        "clinical_classification": r"condition|categor|diagnos|publicTitle|scientificTitle",
+        "recruitment_geography": r"\b(?:UK|United Kingdom|England|Scotland|Wales|Northern Ireland|country|countries|international)\b|countriesOfRecruitment",
+        "funding_and_sponsorship": r"fund(?:ed|er|ing)|sponsor|NIHR|studyFundedBy|studySponsoredBy",
+        "temporal_interpretation": r"\b(?:date|year|month|quarter|duration|started|ended|between|during|since|before|after)\b|20\d{2}|trialStartDate|trialEndDate|firstEnrollmentDate|recruitmentEndDate|lastUpdatedDate|dateAssigned",
+        "publications_and_results": r"publication|result|protocol|DOI|PubMed",
+        "study_identification": r"\b(?:study|studies|trial|trials|identifier|identifiers)\b|idtrial|trialIdentifyingNumber",
+        "source_systems": r"source|registry|ISRCTN|CT\.gov|ClinicalTrials\.gov|CPMS",
+    }
+
+    INTENT_GROUPS = {
+        "uk_sample_size": {"sample_size"}, "overall_sample_size": {"sample_size"},
+        "sample_size_scope": {"sample_size"}, "recruitment_status": {"recruitment_status"},
+        "recruitment_geography": {"recruitment_geography"}, "clinical_phase": {"clinical_phase"},
+        "participant_eligibility": {"participant_eligibility"}, "clinical_discovery": {"clinical_classification"},
+        "temporal_analysis": {"temporal_interpretation"},
+        "aggregate_count": {"study_identification"}, "record_list": {"study_identification"},
+    }
+    CPMS_INTENT_METRICS = {
+        "participant_recruitment": {"participant_recruitment_count"},
+        "approved_activity": {"approved_participant_activity_records"},
+    }
+    CPMS_INTENT_COLUMNS = {
+        "managing_specialty": {"StudySpecialty": {"StudyId", "Specialty", "IsManagingSpecialty"}},
+        "specialty_filter": {"StudySpecialty": {"StudyId", "Specialty"}},
+        "approved_activity": {"StudyParticipantActivity": {"StudyId", "ActivityUploadStatus"}},
+        "participant_recruitment": {"StudyParticipantActivity": {"StudyId", "ActivityDate"}},
+        "historical_study_status": {"StudyStatusHistory": {"StudyId", "StudyStatus", "StatusId", "StatusStartDate", "StatusEndDate"}},
+        "portfolio_membership": {"Study": {"Id", "IsIncludedInNIHRPortfolio"}},
+    }
+    BPOR_INTENT_COLUMNS = {
+        "uk_sample_size": {"ukSampleSize", "sampleSizeUnit", "sampleSizeQualifier"},
+        "overall_sample_size": {"plannedSampleSize", "sampleSizeUnit", "sampleSizeQualifier"},
+        "sample_size_scope": {"ukSampleSize", "plannedSampleSize", "sampleSizeUnit", "sampleSizeQualifier"},
+        "recruitment_status": {"status"}, "recruitment_geography": {"countriesOfRecruitment"},
+        "clinical_phase": {"phase"}, "participant_eligibility": {"participantsSex", "participantsMinAge", "participantsMaxAge", "participantsInclusionCriteria", "participantsExclusionCriteria", "participantsAgeRange", "participantsType"},
+        "clinical_discovery": {"condition", "category", "publicTitle", "scientificTitle"},
+        "aggregate_count": {"idtrial"}, "record_list": {"idtrial", "trialIdentifyingNumber", "publicTitle"},
+    }
+
+    @staticmethod
+    def is_applicable(rule, question_intents):
+        """Evaluate conditional rules using three-valued intent logic.
+
+        Legacy nonempty lists retain their original closed-world behaviour.
+        Structured contexts are incomplete unless explicitly marked complete.
+        """
+        def names(value):
+            if not isinstance(value, (list, tuple, set)) or any(
+                not isinstance(x, str) or not x.strip() for x in value
+            ):
+                return None
+            return set(value)
+
+        if isinstance(question_intents, dict):
+            groups = [names(question_intents.get(key, [])) for key in (
+                "confirmed_intents", "negated_intents", "ambiguous_intents",
+                "conflicting_intents", "candidate_intents")]
+            valid = all(group is not None for group in groups)
+            confirmed, negated, ambiguous, conflicting, candidates = (
+                group or set() for group in groups)
+            complete = question_intents.get("intent_context_complete") is True
+        else:
+            confirmed = names(question_intents or [])
+            valid = confirmed is not None
+            confirmed = confirmed or set()
+            negated = ambiguous = conflicting = candidates = set()
+            complete = bool(confirmed)
+
+        def state(intent):
+            if not valid or not isinstance(intent, str) or not intent.strip():
+                return None
+            if intent in conflicting or intent in ambiguous or (
+                intent in confirmed and intent in negated):
+                return None
+            if intent in negated:
+                return False
+            if intent in confirmed:
+                return True
+            if intent in candidates:
+                return None
+            return False if complete else None
+
+        def any_state(values):
+            values = names(values)
+            if not values:
+                return None
+            states = [state(value) for value in values]
+            if True in states:
+                return True
+            return None if None in states else False
+
+        checks = []
+        applies_to = rule.get("applies_to", [])
+        if applies_to:
+            checks.append(any_state(applies_to))
+        conditions = rule.get("applies_when")
+        if conditions is not None:
+            if not isinstance(conditions, dict) or not conditions or (
+                set(conditions) - {"intent", "any_intent"}):
+                return None
+            if "intent" in conditions:
+                checks.append(state(conditions["intent"]))
+            if "any_intent" in conditions:
+                checks.append(any_state(conditions["any_intent"]))
+        if False in checks:
+            return False
+        return None if None in checks else True
+
+    def _select_rule_groups(self, question, sql_query, canonical_concepts,
+                            terminology_matches, intent_groups=()):
+        # Keep grouped rules separate from the legacy flat validation_rules
+        # contract until SQLSemanticValidator supports grouped rules.
+        text = " ".join([question, sql_query, *map(str, canonical_concepts)])
+        groups = {}
+        available = set()
+        matched = set()
+        for section in ("business_rules", "query_rules", "validation_rules"):
+            source = self.layer.get(section, {})
+            if isinstance(source, list):
+                if source:
+                    groups[section] = {"ungrouped": {"rules": source}}
+                    available.add("ungrouped")
+                    matched.add("ungrouped")
+                continue
+            if not isinstance(source, dict):
+                continue
+            for name, definition in source.items():
+                available.add(name)
+                pattern = self.RULE_GROUP_PATTERNS.get(name)
+                # Unknown group names are retained rather than silently lost.
+                relevant = (name in intent_groups or pattern is None or re.search(pattern, text, re.I)
+                            or (name == "clinical_classification" and any(
+                                not m.get("protected", False) and
+                                m.get("semantic_type") in {"clinical_condition", "clinical_category"}
+                                for m in terminology_matches)))
+                if relevant:
+                    groups.setdefault(section, {})[name] = definition
+                    matched.add(name)
+        return groups, sorted(available), sorted(matched)
 
     def __init__(self, semantic_layer_path):
 
@@ -304,6 +446,7 @@ class SemanticContextSelector:
         sql_query="",
         canonical_concepts=None,
         bpor_terminology_matches=None,
+        intent_context=None,
     ):
 
         question = str(question or "")
@@ -361,6 +504,99 @@ class SemanticContextSelector:
 
         selected_tables = {}
 
+        metrics_by_table = {}
+        dependency_columns = {}
+        candidate_join_requirements = []
+
+        def add_dependency(table_name, column):
+            if not isinstance(column, str) or not column.strip():
+                return
+            if "." in column:
+                table_name, column = column.rsplit(".", 1)
+            if table_name:
+                dependency_columns.setdefault(
+                    table_name.casefold(), set()
+                ).add(column.casefold())
+
+        # Candidate selection is deliberately independent of positive applicability.
+        context = intent_context if isinstance(intent_context, dict) else {}
+        supplied_db = str(context.get("database", "")).casefold().removesuffix("_rag")
+        if supplied_db and supplied_db != database_name.removesuffix("_rag"):
+            raise ValueError("Intent context database does not match semantic layer")
+        candidates = set()
+        for key in ("candidate_intents", "confirmed_intents", "negated_intents", "ambiguous_intents", "conflicting_intents"):
+            values = context.get(key, [])
+            if isinstance(values, (list, tuple, set)):
+                candidates.update(x for x in values if isinstance(x, str))
+        intent_groups = set()
+        intent_columns = {}
+        intent_metrics = set()
+        for intent in sorted(candidates):
+            if is_bpor:
+                intent_groups.update(self.INTENT_GROUPS.get(intent, set()))
+                mapping = {"studyBPoR": self.BPOR_INTENT_COLUMNS.get(intent, set())}
+            else:
+                mapping = self.CPMS_INTENT_COLUMNS.get(intent, {})
+                intent_metrics.update(self.CPMS_INTENT_METRICS.get(intent, set()))
+            for target, columns in mapping.items():
+                for column in columns:
+                    add_dependency(target, column)
+                    intent_columns.setdefault(target, set()).add(column)
+        for table in self.layer.get("tables", []):
+            name = table.get("table", "")
+            metrics = self._select_metrics(table, question, canonical_concepts)
+            for metric in table.get("metrics", []):
+                if metric.get("name") in intent_metrics and metric not in metrics:
+                    metrics.append(metric)
+            metrics_by_table[name.casefold()] = metrics
+            for metric in metrics:
+                for join in metric.get("join_requirements", []):
+                    if not isinstance(join, dict):
+                        continue
+                    applicability = self.is_applicable(join, intent_context)
+                    # Keep even non-applicable joins as candidate context.
+                    candidate_join_requirements.append({
+                        "metric": metric.get("name"),
+                        "table": name,
+                        "applicability": ("unconditional" if not (join.get("applies_when") or join.get("applies_to")) else {True: "applicable", False: "not_applicable", None: "unknown"}[applicability]),
+                        "requirement": join,
+                    })
+                    add_dependency(join.get("from_table", name), join.get("from_column"))
+                    add_dependency(join.get("to_table", name), join.get("to_column"))
+                    for column in join.get("required_columns", []):
+                        add_dependency(join.get("to_table", name), column)
+                for rule in metric.get("validation_rules", []):
+                    target = str(rule.get("table", name)).casefold()
+                    column = rule.get("column")
+                    if isinstance(column, str) and column and target != name.casefold():
+                        # Conditional rules are candidate dependencies only.
+                        dependency_columns.setdefault(target, set()).add(column.casefold())
+                for column in [*metric.get("required_columns", []), metric.get("date_dimension")]:
+                    if isinstance(column, str) and "." in column:
+                        target, field = column.rsplit(".", 1)
+                        if target.casefold() != name.casefold():
+                            dependency_columns.setdefault(target.casefold(), set()).add(field.casefold())
+
+        groups, available_groups, matched_groups = self._select_rule_groups(
+            question, sql_query, canonical_concepts, bpor_terminology_matches, intent_groups
+        )
+        if groups:
+            selected["grouped_semantic_rules"] = groups
+        selected["selection_metadata"] = {
+            "selected_metrics": [m.get("name") for metrics in metrics_by_table.values()
+                                 for m in metrics if m.get("name")],
+            "candidate_join_requirements": candidate_join_requirements,
+            "available_rule_groups": available_groups,
+            "candidate_rule_groups": matched_groups,
+            "rule_context_complete": False,
+            "selection_method": "phrase_canonical_and_intent_candidate_matching" if context else "phrase_and_canonical_candidate_matching",
+            "grouped_validation_pending_adapter": False,
+            "intent_candidate_selection": sorted(candidates),
+            "intent_mapped_rule_groups": sorted(intent_groups.intersection(matched_groups)),
+            "intent_mapped_columns": {k: sorted(v) for k, v in intent_columns.items()},
+            "intent_mapped_metrics": sorted(intent_metrics.intersection(m.get("name") for metrics in metrics_by_table.values() for m in metrics)),
+        }
+
         # -----------------------------------------------------
         # Select tables, metrics and columns
         # -----------------------------------------------------
@@ -374,11 +610,7 @@ class SemanticContextSelector:
 
             # Select relevant metrics.
 
-            selected_metrics = self._select_metrics(
-                table=table,
-                question=question,
-                canonical_concepts=canonical_concepts,
-            )
+            selected_metrics = metrics_by_table[table_name.casefold()]
 
             # Table referenced in SQL.
 
@@ -435,6 +667,8 @@ class SemanticContextSelector:
                 or column_match
                 or selected_metrics
                 or table_required_by_terminology
+                or table_name.casefold() in dependency_columns
+                or (is_bpor and table_name.casefold() == "studybpor" and bool(groups))
             ):
                 continue
 
@@ -442,6 +676,8 @@ class SemanticContextSelector:
                 selected_metrics,
                 table_name,
             )
+
+            required_columns.update(dependency_columns.get(table_name.casefold(), set()))
 
             selected_table = {
                 "table": table_name,
