@@ -14,20 +14,36 @@ from src.utils.sql_semantic_validator import (
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
-SEMANTIC_LAYER_PATH = (
-    PROJECT_ROOT
-    / "data"
-    / "semantic_layers"
-    / "bpor_semantic_layer.json"
-)
-
-with open(
-    SEMANTIC_LAYER_PATH,
-    "r",
-    encoding="utf-8"
-) as file:
-
-    semantic_context = json.load(file)
+# Fixed synthetic regression fixture; not a production business policy.
+semantic_context = {'database': 'BPoR',
+ 'validation_rules': [{'rule_id': 'BPOR_001',
+                       'description': 'required_column',
+                       'validation_type': 'required_column',
+                       'mandatory': True,
+                       'applies_to': ['record_list'],
+                       'column': 'trialIdentifyingNumber'},
+                      {'rule_id': 'BPOR_002',
+                       'description': 'required_order_by',
+                       'validation_type': 'required_order_by',
+                       'mandatory': True,
+                       'applies_to': ['paginated_record_list'],
+                       'column': 'idtrial'},
+                      {'rule_id': 'BPOR_003',
+                       'description': 'required_limit',
+                       'validation_type': 'required_limit',
+                       'mandatory': True,
+                       'applies_to': ['paginated_record_list'],
+                       'maximum': 25},
+                      {'rule_id': 'BPOR_004',
+                       'description': 'semantic',
+                       'validation_type': 'semantic',
+                       'mandatory': True,
+                       'applies_to': ['clinical_discovery']},
+                      {'rule_id': 'BPOR_005',
+                       'description': 'count_query',
+                       'validation_type': 'count_query',
+                       'mandatory': True,
+                       'applies_to': ['record_list_with_total']}]}
 
 
 validator = SQLSemanticValidator(
@@ -877,13 +893,14 @@ def save_results(test_results, summary):
 
     output_path = (
         output_directory
-        / "regression_test_results.json"
+        / "regression_test_results_fixed_fixture.json"
     )
 
     report = {
         "database": "BPoR",
         "validator": "SQLSemanticValidator",
         "evaluation_type": "deterministic_regression",
+        "semantic_context_source": "fixed_synthetic_fixture",
         "summary": summary,
         "test_results": test_results
     }

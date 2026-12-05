@@ -1,6 +1,6 @@
 import json
 
-from src.utils.bpor_terminology import BPoRTerminology
+from src.terminology.bpor_terminology import BPoRTerminology
 
 
 def main():

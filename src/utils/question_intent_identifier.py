@@ -11,7 +11,7 @@ class _CandidateIntentIdentifier:
     }
     CPMS = {
         'managing_specialty': r'\bmanaging special(?:ty|ity)\b',
-        'specialty_filter': r'\b(special(?:ty|ity)|subspecial(?:ty|ity)|oncology|cancer|cardiovascular|neurology)\b',
+        'specialty_filter': r'\b(special(?:ty|ity)|subspecial(?:ty|ity))\b',
         'approved_activity': r'\bapproved\s+(?:(?:participant|recruitment)\s+)?(?:activity|activities|records)\b',
         'participant_recruitment': r'\b(total recruitment|recruitment (?:count|activity|figures|records)|participants recruited|participant recruitment|participant activit(?:y|ies))\b',
         'historical_study_status': r'\b(previously|historical (?:study )?status|ever suspended|ever (?:open|closed)|status history|while (?:studies|they) were)\b',
@@ -71,7 +71,7 @@ class _CandidateIntentIdentifier:
                 'selection_method': 'deterministic_candidate_matching'}
 
 
-class QuestionIntentIdentifier(_CandidateIntentIdentifier):
+class _PolarityIntentIdentifier(_CandidateIntentIdentifier):
     """Conservative, pattern-based polarity classification; not a semantic proof."""
     NEGATIVE = {
         'managing_specialty': r'\b(?:not\s+(?:the\s+|a\s+)?|non[- ]|excluding\s+(?:the\s+)?)managing special(?:ty|ity)\b',
@@ -145,4 +145,177 @@ class QuestionIntentIdentifier(_CandidateIntentIdentifier):
                       negated_intents=sorted(negated), ambiguous_intents=sorted(ambiguous),
                       conflicting_intents=sorted(conflicting), intent_context_complete=False,
                       selection_method='deterministic_candidate_and_polarity_matching')
+        return result
+
+
+class QuestionIntentIdentifier(_PolarityIntentIdentifier):
+    """V4: additive CPMS grain recognition; original wording controls confirmation."""
+    GRAINS = {
+        'activity_record_count', 'unique_study_count_with_activity',
+        'unique_site_count_with_activity', 'historical_status_record_count',
+        'historical_unique_study_count', 'historical_recruiting_study_count',
+        'current_study_status',
+    }
+
+    @staticmethod
+    def _grain_matches(question):
+        q = (question or '').lower()
+        found = set()
+        count = r'\b(?:how many|number of|count(?: of)?|total(?: number of)?)\s+'
+        activity = r'\b(?:activity records|participant activit(?:y|ies)|recruitment activity|recruitment records|approved activity|activities)\b'
+        history = r'\b(?:historical (?:study )?status|status history|previously|ever suspended)\b'
+        studies = bool(re.search(count + r'(?:distinct |unique )?studies\b', q))
+        sites = bool(re.search(count + r'(?:distinct |unique )?sites\b', q))
+        if re.search(count + r'(?:distinct |unique )?(?:sites and studies|studies and sites)\b', q):
+            studies = sites = True
+        if re.search(activity, q):
+            if studies: found.add('unique_study_count_with_activity')
+            if sites: found.add('unique_site_count_with_activity')
+        if re.search(count + r'(?:approved |rejected |unapproved |participant |total )*activity records\b', q) or re.search(r'\b(?:and total activity records|and activity records|total recruitment|number of participants recruited)\b', q):
+            found.add('activity_record_count')
+        if re.search(count + r'(?:historical (?:study )?status|status history) records\b', q):
+            found.add('historical_status_record_count')
+        if studies and re.search(history, q):
+            found.add('historical_unique_study_count')
+        if studies and re.search(r'\b(?:were recruiting|were open (?:to|for) recruitment|historically recruiting)\b', q):
+            found.update(('historical_unique_study_count','historical_recruiting_study_count'))
+        if re.search(r'\b(?:currently recruiting|currently suspended|current (?:study )?status|currently open to recruitment)\b', q):
+            found.add('current_study_status')
+        return found
+
+    def identify(self, question, database, normalized_question='', canonical_concepts=None, bpor_terminology_matches=None):
+        result = super().identify(question, database, normalized_question, canonical_concepts, bpor_terminology_matches)
+        if not database.strip().casefold().startswith('cpms'):
+            return result
+        original = self._grain_matches(question)
+        normalized = self._grain_matches(normalized_question)
+        candidates = original | normalized
+        ambiguous = normalized - original
+        conflicting = set()
+        # A changed, nonempty grain set is evidence of a possible rewrite conflict.
+        if normalized_question and original and normalized and original != normalized:
+            conflicting = original ^ normalized
+        if re.search(r'\b(?:or|rather than|instead of|not count|do not count)\b', question, re.I):
+            ambiguous |= candidates
+        for intent in candidates:
+            items = result['intent_evidence'].setdefault(intent, [])
+            for source, matches, wording in [('original_question', original, question), ('normalized_question', normalized, normalized_question)]:
+                if intent in matches:
+                    items.append({'source': source, 'match': wording})
+        for key, values in [('candidate_intents', candidates), ('confirmed_intents', original - ambiguous - conflicting), ('ambiguous_intents', ambiguous), ('conflicting_intents', conflicting)]:
+            result[key] = sorted(set(result[key]) | values)
+        return result
+
+
+class QuestionIntentIdentifier(QuestionIntentIdentifier):
+    """V5: scoped, conservative activity-grain resolution."""
+    ACTIVITY_GRAINS = {"activity_record_count", "unique_study_count_with_activity",
+                       "unique_site_count_with_activity"}
+
+    def identify(self, question, database, normalized_question='', canonical_concepts=None, bpor_terminology_matches=None):
+        result = super().identify(question, database, normalized_question, canonical_concepts, bpor_terminology_matches)
+        if not database.strip().casefold().startswith('cpms'):
+            return result
+        requested = set(result['confirmed_intents']) & self.ACTIVITY_GRAINS
+        uncertain = set(result['ambiguous_intents'] + result['conflicting_intents']) & self.GRAINS
+        # Only close the activity scope for recognised, simple count wording.
+        # Unknown additional requests or rewrite conflicts leave it open.
+        simple = bool(re.match(r'^\s*(?:how many|what was the total recruitment|number of|count of)\b', question, re.I))
+        risky = bool(re.search(r'\b(?:or|rather than|instead of|not|without|except|compare|versus|average|percentage|ratio|plus|as well as|also|along with)\b|[;"“”]', question, re.I))
+        # Coordinated requests are closed only for the recognised patterns.
+        coordinated = re.search(r'\band\b', question, re.I)
+        known_coordination = bool(re.search(r'\b(?:sites and studies|studies and sites|and total activity records|and activity records)\b', question, re.I))
+        resolved = bool(requested and simple and not risky and not uncertain
+                        and (not coordinated or known_coordination)
+                        and not (set(result['candidate_intents']) & (self.GRAINS - self.ACTIVITY_GRAINS)))
+        result['aggregation_grain_context'] = {
+            'resolved': resolved,
+            'requested_grains': sorted(requested),
+            'excluded_grains': sorted(self.ACTIVITY_GRAINS - requested) if resolved else [],
+        }
+        return result
+
+
+class QuestionIntentIdentifier(QuestionIntentIdentifier):
+    """V7: terminology-driven specialty assignment scope; no global closure of intents."""
+    # Narrow recognition of simple specialty questions. Other wording is deferred.
+    _SPECIALTY = r'(?:specialt(?:y|ies)|specialit(?:y|ies)|subspecialt(?:y|ies)|subspecialit(?:y|ies))'
+    _ASSIGNMENT = r'managing special(?:ty|ity)'
+
+    @classmethod
+    def _assignment_scope(cls, question, has_clinical_evidence=False):
+        q = (question or '').casefold().strip()
+        if not q:
+            return 'unresolved'
+        if re.search(r'\bms\b|[;"“”]', q):
+            return 'unresolved'
+        if re.search(r'\b(?:regardless of|irrespective of)\s+(?:the\s+)?(?:managing special(?:ty|ity)|specialty assignment type)\b', q) or re.search(r'\bboth\s+managing\s+and\s+non[- ]managing special(?:ty|ity|ties)\b', q):
+            if not re.search(r'\b(?:only|except|unless|excluding|versus|compare|or)\b', q):
+                return 'unrestricted'
+        non = r'\bnon[- ]' + cls._ASSIGNMENT + r'\b'
+        has_non = bool(re.search(non, q))
+        remainder = re.sub(non, '', q)
+        has_managing = bool(re.search(r'\b' + cls._ASSIGNMENT + r'\b', remainder))
+        if re.search(r'\b(?:not|without|except|unless|excluding|or|versus|compare|whether|regardless|irrespective|both)\b', q):
+            return 'unresolved'
+        if has_non and has_managing:
+            return 'unresolved'
+        if has_non or has_managing:
+            # Multiple specialty clauses may have different assignment scopes.
+            if re.search(r'\band\b', q):
+                return 'unresolved'
+            return 'non_managing_only' if has_non else 'managing_only'
+        if re.search(r'\b(?:managing|non[- ]managing|primary|secondary|supporting|lead)\b', q):
+            return 'unresolved'
+        if (has_clinical_evidence or re.search(r'\b' + cls._SPECIALTY + r'\b', q)) and re.match(r'^(?:how many|what was the total recruitment|total recruitment|number of|count of|list|show)\b', q):
+            return 'unrestricted'
+        return 'unresolved'
+
+    def identify(self, question, database, normalized_question='', canonical_concepts=None,
+                 bpor_terminology_matches=None, cpms_terminology_matches=None):
+        result = super().identify(question, database, normalized_question, canonical_concepts, bpor_terminology_matches)
+        if not database.strip().casefold().startswith('cpms'):
+            return result
+        # Only original-question evidence with valid offsets is eligible.
+        matches = []
+        for item in cpms_terminology_matches or []:
+            if not isinstance(item, dict) or item.get('source') != 'CPMS':
+                continue
+            if item.get('semantic_type') not in ('specialty', 'subspecialty'):
+                continue
+            if item.get('protected') is not False or item.get('negated') is not False:
+                continue
+            start, end = item.get('start'), item.get('end')
+            if not isinstance(start, int) or not isinstance(end, int) or not 0 <= start < end <= len(question):
+                continue
+            if question[start:end] != item.get('original'):
+                continue
+            matches.append(item)
+        if matches:
+            evidence = result['intent_evidence'].setdefault('specialty_filter', [])
+            for item in matches:
+                entry = {'source': 'cpms_terminology_candidate', 'match': item['original'],
+                         'reference_id': item.get('reference_id'), 'semantic_type': item['semantic_type']}
+                if entry not in evidence:
+                    evidence.append(entry)
+            result['candidate_intents'] = sorted(set(result['candidate_intents']) | {'specialty_filter'})
+            # A reference mention is not proof of a requested SQL predicate.
+            if 'specialty_filter' not in result['confirmed_intents']:
+                result['ambiguous_intents'] = sorted(set(result['ambiguous_intents']) | {'specialty_filter'})
+        original = self._assignment_scope(question, bool(matches))
+        # Normalised text may preserve evidence, but never create original evidence.
+        normalized = None
+        if normalized_question:
+            preserved = bool(matches) and all(m['original'].casefold() in normalized_question.casefold() for m in matches)
+            normalized = self._assignment_scope(normalized_question, preserved)
+        scope = original if normalized is None or normalized == original else 'unresolved'
+        if 'managing_specialty' in result['conflicting_intents']:
+            scope = 'unresolved'
+        value = {'managing_only': 1, 'non_managing_only': 0}.get(scope)
+        result['specialty_assignment_context'] = {
+            'resolved': scope != 'unresolved', 'scope': scope,
+            'required_filter': None if value is None else {'table': 'StudySpecialty', 'column': 'IsManagingSpecialty', 'operator': '=', 'value': value},
+            'prohibit_assignment_filter': True if scope == 'unrestricted' else (None if scope == 'unresolved' else False),
+            'original_scope': original, 'normalized_scope': normalized,
+        }
         return result

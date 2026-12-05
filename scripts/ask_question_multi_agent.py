@@ -5,6 +5,7 @@ from src.agents.sql_agent import SQLAgent
 from src.agents.website_rag_agent import WebsiteRAGAgent
 from src.agents.reflection_agent import ReflectionAgent
 from src.agents.answer_agent import AnswerAgent
+from src.agents.sql_answer_correction_agent import SQLAnswerCorrectionAgent
 from src.retrieval.langchain_bm25_retriever import BM25LangChainRetriever
 from src.retrieval.langchain_chroma_retriever import LangChainChromaRetriever
 from src.retrieval.hybrid_retriever import HybridRetriever
@@ -342,8 +343,12 @@ def create_rag_agent():
         sql_agent_bpor=bpor_agent,
         sql_agent_cpms=cpms_agent,        
         website_agent=WebsiteRAGAgent(website_retriever),
-        reflection_agent=ReflectionAgent(),
+        reflection_agent=ReflectionAgent(
+            max_context_chars=25000,
+            enable_context_optimisation=True
+        ),
         answer_agent=AnswerAgent(),
+        sql_answer_correction_agent=SQLAnswerCorrectionAgent(),
     )
 
     return agent
@@ -409,6 +414,48 @@ def main():
 
         # Final answer
         answer = result.get("answer", "No answer returned.")
+        sql_route = result.get("route") in ("sql_cpms", "sql_bpor")
+        publication_allowed = not sql_route or (
+            result.get("answer_published") is True
+            and result.get("answer_verified") is True
+            and result.get("sql_executed") is True
+            and result.get("context_grade") == "FULL"
+            and result.get("correction_action") == "ACCEPT"
+            and isinstance(answer, str)
+            and bool(answer.strip())
+        )
+
+        if not publication_allowed:
+            clarification_allowed = (
+                sql_route
+                and result.get("correction_action") == "REQUEST_CLARIFICATION"
+                and result.get("answer_published") is False
+                and result.get("answer_verified") is False
+                and result.get("context_grade") in ("PARTIAL", "NONE")
+            )
+
+            if clarification_allowed:
+                if result.get("route") == "sql_cpms":
+                    answer = (
+                        "Please clarify the intended business definition "
+                        "or specialty assignment scope before I can "
+                        "provide a verified answer."
+                    )
+                else:
+                    answer = (
+                        "Please clarify the intended business definition "
+                        "or requested study population before I can "
+                        "provide a verified answer."
+                    )
+
+                logger.info("CLI displayed controlled clarification request.")
+
+            else:
+                answer = "A fully verified SQL answer is not available."
+
+                logger.warning(
+                    "CLI withheld SQL answer: publication requirements not met."
+                )
 
         print("\nANSWER")
         print(answer)
@@ -439,7 +486,7 @@ def main():
         )
 
         # Retrieved sources
-        sources = result.get("sources", [])
+        sources = result.get("sources", []) if publication_allowed else []
 
         logger.debug(
             "\n=== FINAL ANSWER SOURCES ===\n"

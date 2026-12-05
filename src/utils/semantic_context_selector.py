@@ -106,10 +106,23 @@ class SemanticContextSelector:
         "aggregate_count": {"study_identification"}, "record_list": {"study_identification"},
     }
     CPMS_INTENT_METRICS = {
+        "activity_record_count": {"total_participant_activity_records"},
+        "unique_study_count_with_activity": {"unique_studies_with_activity"},
+        "unique_site_count_with_activity": {"unique_sites_with_activity"},
+        "historical_status_record_count": {"historical_status_record_count"},
+        "historical_unique_study_count": {"historical_unique_study_count"},
+        "historical_recruiting_study_count": {"historical_recruiting_study_count"},
         "participant_recruitment": {"participant_recruitment_count"},
         "approved_activity": {"approved_participant_activity_records"},
     }
     CPMS_INTENT_COLUMNS = {
+        "activity_record_count": {"StudyParticipantActivity": {"Id", "ActivityDate"}},
+        "unique_study_count_with_activity": {"StudyParticipantActivity": {"StudyId", "ActivityDate"}},
+        "unique_site_count_with_activity": {"StudyParticipantActivity": {"SiteName", "ActivityDate"}},
+        "historical_status_record_count": {"StudyStatusHistory": {"Id", "StudyId", "StatusId", "StudyStatus", "StatusStartDate", "StatusEndDate"}},
+        "historical_unique_study_count": {"StudyStatusHistory": {"StudyId", "StatusId", "StudyStatus", "StatusStartDate", "StatusEndDate"}},
+        "historical_recruiting_study_count": {"StudyStatusHistory": {"StudyId", "StatusId", "StudyStatus", "StatusStartDate", "StatusEndDate"}},
+        "current_study_status": {"Study": {"Id", "StudyStatus", "StudyStatusStartDate"}},
         "managing_specialty": {"StudySpecialty": {"StudyId", "Specialty", "IsManagingSpecialty"}},
         "specialty_filter": {"StudySpecialty": {"StudyId", "Specialty"}},
         "approved_activity": {"StudyParticipantActivity": {"StudyId", "ActivityUploadStatus"}},
@@ -168,6 +181,21 @@ class SemanticContextSelector:
                 return True
             if intent in candidates:
                 return None
+            if isinstance(question_intents, dict):
+                scope = question_intents.get("aggregation_grain_context")
+                allowed = {"activity_record_count", "unique_study_count_with_activity",
+                           "unique_site_count_with_activity"}
+                if isinstance(scope, dict) and scope.get("resolved") is True:
+                    requested = names(scope.get("requested_grains"))
+                    excluded = names(scope.get("excluded_grains"))
+                    if (requested and excluded is not None
+                            and requested | excluded == allowed
+                            and not requested & excluded
+                            and requested == confirmed & allowed
+                            and not excluded & (confirmed | candidates | ambiguous | conflicting)
+                            and not requested & (negated | ambiguous | conflicting)):
+                        if intent in excluded:
+                            return False
             return False if complete else None
 
         def any_state(values):
@@ -179,6 +207,15 @@ class SemanticContextSelector:
                 return True
             return None if None in states else False
 
+        def all_state(values):
+            values = names(values)
+            if not values:
+                return None
+            states = [state(value) for value in values]
+            if False in states:
+                return False
+            return None if None in states else True
+
         checks = []
         applies_to = rule.get("applies_to", [])
         if applies_to:
@@ -186,12 +223,14 @@ class SemanticContextSelector:
         conditions = rule.get("applies_when")
         if conditions is not None:
             if not isinstance(conditions, dict) or not conditions or (
-                set(conditions) - {"intent", "any_intent"}):
+                set(conditions) - {"intent", "any_intent", "all_intents"}):
                 return None
             if "intent" in conditions:
                 checks.append(state(conditions["intent"]))
             if "any_intent" in conditions:
                 checks.append(any_state(conditions["any_intent"]))
+            if "all_intents" in conditions:
+                checks.append(all_state(conditions["all_intents"]))
         if False in checks:
             return False
         return None if None in checks else True
@@ -447,6 +486,7 @@ class SemanticContextSelector:
         canonical_concepts=None,
         bpor_terminology_matches=None,
         intent_context=None,
+        cpms_terminology_matches=None,
     ):
 
         question = str(question or "")
@@ -542,6 +582,53 @@ class SemanticContextSelector:
                 for column in columns:
                     add_dependency(target, column)
                     intent_columns.setdefault(target, set()).add(column)
+        # CPMS terminology is candidate evidence, not a confirmed SQL predicate.
+        if database_name.removesuffix("_rag") == "cpms":
+            matches = [m for m in (cpms_terminology_matches or [])
+                       if isinstance(m, dict) and m.get("source") == "CPMS"
+                       and m.get("semantic_type") in {"specialty", "subspecialty"}]
+            if matches:
+                selected["cpms_terminology_matches"] = matches
+                selected["cpms_terminology_interpretation_rules"] = [
+                    "Reference matches are candidate evidence, not verified clinical equivalence.",
+                    "Do not automatically expand a subspecialty to its parent or choose among ambiguous matches.",
+                    "Protected or negated matches must not become automatic positive predicates.",
+                    "Reference activity is distinct from study assignment activity and managing assignment.",
+                ]
+            relevant = [m for m in matches if m.get("protected") is False
+                        and m.get("negated") is False]
+            scope = context.get("specialty_assignment_context")
+            if relevant or candidates.intersection({"specialty_filter", "managing_specialty"}):
+                for column in ("Id", "StudyId", "SpecialtyId", "Specialty", "Active", "IsManagingSpecialty"):
+                    add_dependency("StudySpecialty", column)
+                add_dependency("Study", "Id")
+                if any(m["semantic_type"] == "subspecialty" for m in relevant):
+                    for column in ("StudyId", "StudySpecilatyId", "SpecialtyId", "SubSpecialtyId", "Subspecialty"):
+                        add_dependency("StudySubSpecialty", column)
+                scope = scope if isinstance(scope, dict) else {}
+                name = scope.get("scope")
+                value = {"managing_only": 1, "non_managing_only": 0}.get(name)
+                expected = None if value is None else {"table": "StudySpecialty", "column": "IsManagingSpecialty", "operator": "=", "value": value}
+                valid = (name in {"unrestricted", "managing_only", "non_managing_only"}
+                         and scope.get("resolved") is True
+                         and scope.get("required_filter") == expected
+                         and scope.get("prohibit_assignment_filter") is (name == "unrestricted"))
+                if not valid:
+                    name, expected = "unresolved", None
+                selected["specialty_assignment_context"] = {
+                    "scope": name, "resolved": valid, "required_filter": expected,
+                    "prohibit_assignment_filter": True if name == "unrestricted" else (None if name == "unresolved" else False),
+                    "query_guidance": {
+                        "unrestricted": "Do not introduce an IsManagingSpecialty predicate.",
+                        "managing_only": "Require IsManagingSpecialty = 1 on the relevant specialty assignment.",
+                        "non_managing_only": "Require IsManagingSpecialty = 0 on the relevant specialty assignment.",
+                        "unresolved": "Do not assume an assignment predicate; preserve ambiguity and seek clarification when necessary.",
+                    }[name],
+                }
+        if database_name.removesuffix("_rag") == "cpms" and re.search(
+            r"\b(?:site names?|SiteName)\b", question, re.I
+        ):
+            add_dependency("StudyParticipantActivity", "SiteName")
         for table in self.layer.get("tables", []):
             name = table.get("table", "")
             metrics = self._select_metrics(table, question, canonical_concepts)
@@ -820,6 +907,20 @@ class SemanticContextSelector:
                                 column
                             )
 
+        # Logical associations are independent of metrics and physical FKs.
+        for association in self.layer.get("logical_associations", []):
+            endpoints = [(str(association.get("from_table", "")).casefold(), association.get("from_column")),
+                         (str(association.get("to_table", "")).casefold(), association.get("to_column"))]
+            if not all(key in selected_tables for key, _ in endpoints):
+                continue
+            selected.setdefault("logical_associations", []).append(association)
+            for key, field in endpoints:
+                source = next(t for t in self.layer["tables"] if t["table"].casefold() == key)
+                cols = selected_tables[key]["columns"]
+                for column in source["columns"]:
+                    if column.get("name") == field and column not in cols:
+                        cols.append(column)
+
         # -----------------------------------------------------
         # Return selected semantic context
         # -----------------------------------------------------
@@ -830,7 +931,7 @@ class SemanticContextSelector:
 
         return json.dumps(
             selected,
-            indent=2,
+            separators=(",", ":"),
             ensure_ascii=False,
             default=str,
         )

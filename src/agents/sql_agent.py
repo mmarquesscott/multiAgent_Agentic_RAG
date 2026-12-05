@@ -1,3 +1,5 @@
+import ast
+from copy import deepcopy
 import json
 import time
 import re
@@ -11,6 +13,9 @@ from sqlalchemy.pool import NullPool
 
 from src.agents.sql_constants import (
     SQL_AGENT_PREFIX,
+    SQL_CORRECTION_FEEDBACK_HEADER,
+    SQL_CORRECTION_FEEDBACK_FOOTER,
+    SQL_CORRECTION_RULES,
     SQL_QUERY_INTENT_CLASSIFICATION,
     SQL_EXECUTION_RULES,
     SQL_TOOL_CALL_RULE,
@@ -87,6 +92,23 @@ class LimitedSQLQueryTool(QuerySQLDatabaseTool):
                 "deterministic ordering.]"
             )
 
+        # A legacy SQLDatabase may shorten string cells before this tool
+        # receives them. Treat ellipsis-ended cells conservatively as
+        # potentially incomplete, rather than asserting completeness.
+        try:
+            rows = ast.literal_eval(result_text)
+        except (ValueError, SyntaxError, TypeError, RecursionError):
+            rows = None
+        # SQLDatabase stores its configured cell limit in this attribute.
+        # If unavailable, retain conservative detection for compatibility.
+        cell_limit = getattr(self.db, "_max_string_length", None)
+        if cell_limit != 0 and isinstance(rows, list) and any(
+            isinstance(value, str) and value.endswith("...")
+            for row in rows if isinstance(row, (tuple, list))
+            for value in row
+        ):
+            return result_text + "\n[RESULT TRUNCATED: Possible cell-level shortening; retrieve complete values.]"
+
         return result_text
 
 
@@ -132,7 +154,7 @@ class SQLAgent:
 
     DATABASE_CONFIG = {
         "CPMS_RAG": "CPMS_RAG.db",
-        "BPoR": "BPoR.db",
+        "BPoR": "BPoR_RAG.db",
     }
 
     def __init__(
@@ -223,18 +245,59 @@ class SQLAgent:
                 view_support=False,
                 sample_rows_in_table_info=0,
                 indexes_in_table_info=False,
-                max_string_length=300,
+                max_string_length=0,
             )
 
         else:
-            # BPoR remains unchanged
+            inspector = inspect(engine)
+
+            expected_tables = {"studyBPoR"}
+
+            available_tables = set(
+                inspector.get_table_names()
+            )
+
+            missing_tables = expected_tables - available_tables
+
+            if missing_tables:
+                raise ValueError(
+                    f"Missing BPoR tables: {sorted(missing_tables)}"
+                )
+
+            expected_columns = {
+                "plannedSampleSize",
+                "ukSampleSize",
+                "sampleSizeUnit",
+                "sampleSizeQualifier",
+                "sampleSizeParseStatus",
+            }
+
+            available_columns = {
+                column["name"]
+                for column in inspector.get_columns("studyBPoR")
+            }
+
+            missing_columns = expected_columns - available_columns
+
+            if missing_columns:
+                raise ValueError(
+                    f"Missing BPoR derived columns: "
+                    f"{sorted(missing_columns)}"
+                )
+
+            logger.info(
+                "BPoR schema validation passed: %s columns",
+                len(available_columns)
+            )
+
             self.db = SQLDatabase(
-            engine,
-            view_support=False,
-            sample_rows_in_table_info=0,
-            indexes_in_table_info=False,
-            max_string_length=300,
-        )
+                engine,
+                include_tables=["studyBPoR"],
+                view_support=False,
+                sample_rows_in_table_info=0,
+                indexes_in_table_info=False,
+                max_string_length=0,
+            )
 
         logger.debug(
             "Available SQL tables: %s",
@@ -564,10 +627,43 @@ SEMANTIC LAYER:
 
         return execution_history
     
+    @staticmethod
+    def build_correction_feedback_block(feedback: dict | None) -> str:
+        """Validate external feedback without changing the supplied dictionary."""
+        if feedback is None:
+            return ""
+        if not isinstance(feedback, dict):
+            raise TypeError("correction_feedback must be a dictionary or None")
+        if feedback.get("action") not in ("REGENERATE_SQL", "RETRIEVE_EVIDENCE"):
+            raise ValueError("Unsupported SQL correction action")
+        if feedback.get("retry_allowed") is not True:
+            raise ValueError("Correction must be explicitly permitted")
+        previous_sql = feedback.get("previous_sql")
+        if not isinstance(previous_sql, str) or not previous_sql.strip():
+            raise ValueError("Previous SQL is required")
+        for key in ("failed_dimensions", "failed_rule_ids", "correction_instructions"):
+            values = feedback.get(key)
+            if not isinstance(values, list) or any(
+                not isinstance(v, str) or not v.strip() for v in values
+            ):
+                raise ValueError(f"Invalid correction feedback: {key}")
+        if not feedback["correction_instructions"]:
+            raise ValueError("Correction instructions are required")
+        payload = json.dumps(feedback, ensure_ascii=False, allow_nan=False)
+        if len(payload) > 20000:
+            raise ValueError("Correction feedback exceeds character limit")
+        return (
+            SQL_CORRECTION_FEEDBACK_HEADER
+            + payload
+            + SQL_CORRECTION_FEEDBACK_FOOTER
+            + SQL_CORRECTION_RULES
+        )
+
     def answer(
         self,
         question: str,
         semantic_context: str = "",
+        correction_feedback: dict | None = None,
     ):
         """
         Generate and execute SQL against the
@@ -586,12 +682,15 @@ SEMANTIC LAYER:
           independently verified answers.
         """
 
+        correction_block = self.build_correction_feedback_block(correction_feedback)
+
         max_attempts = 2
 
         all_intermediate_steps = []
         all_query_steps = []
         execution_history = []
         agent_errors = []
+        attempt_history = []
 
         # Preserve the existing acceptance flag
         # for compatibility with Supervisor Graph.
@@ -765,6 +864,8 @@ Never invent tables, columns or results.
                     + semantic_context_block
                 )
 
+            agent_question += correction_block
+
             agent_question += """
 
 MANDATORY EXECUTION REQUIREMENT:
@@ -792,6 +893,17 @@ on actual SQL execution results.
                 agent_question
             )
 
+            attempt_record = {
+                "attempt": attempt,
+                "candidate_answer": None,
+                "retry_feedback": previous_feedback if attempt > 1 else None,
+                "generated_retry_feedback": None,
+                "execution_time": None,
+                "accepted": False,
+                "execution_history": [],
+                "error_type": None,
+            }
+            attempt_history.append(attempt_record)
             attempt_start = time.perf_counter()
 
             # =========================================
@@ -811,6 +923,11 @@ on actual SQL execution results.
                     f"{type(exc).__name__}: {exc}"
                 )
 
+                attempt_record.update(
+                    execution_time=time.perf_counter() - attempt_start,
+                    error_type=type(exc).__name__,
+                    generated_retry_feedback=previous_feedback,
+                )
                 agent_errors.append({
                     "attempt": attempt,
                     "error_type": type(exc).__name__,
@@ -832,6 +949,7 @@ on actual SQL execution results.
             # CAPTURE RAW INTERMEDIATE STEPS
             # =========================================
 
+            attempt_record["execution_time"] = elapsed
             steps = (
                 result.get("intermediate_steps") or []
             )
@@ -865,6 +983,7 @@ on actual SQL execution results.
             execution_history.extend(
                 current_execution_history
             )
+            attempt_record["execution_history"] = deepcopy(current_execution_history)
 
             current_executed_queries = [
                 record
@@ -989,6 +1108,8 @@ on actual SQL execution results.
                 result.get("output") or ""
             ).strip()
 
+            attempt_record["candidate_answer"] = candidate_answer
+
             stopped_early = (
                 "agent stopped due to"
                 in candidate_answer.lower()
@@ -1019,6 +1140,7 @@ on actual SQL execution results.
                 answer_generated = True
 
                 accepted_attempt = attempt
+                attempt_record["accepted"] = True
 
                 answer = candidate_answer
 
@@ -1087,6 +1209,7 @@ on actual SQL execution results.
                     "a complete proposed answer."
                 )
 
+            attempt_record["generated_retry_feedback"] = previous_feedback
             logger.debug(
                 "\n=== RETRY FEEDBACK ===\n"
                 "%s\n"
@@ -1254,5 +1377,6 @@ on actual SQL execution results.
 
             # Agent-level errors.
 
+            "attempt_history": attempt_history,
             "agent_errors": agent_errors
         }

@@ -14,6 +14,8 @@ from src.utils.semantic_context_selector import (
     SemanticContextSelector
 )
 
+from src.utils.question_intent_identifier import QuestionIntentIdentifier
+
 import logging
 
 logger = logging.getLogger(__name__)
@@ -48,6 +50,8 @@ class AgentState(TypedDict):
     ambiguous_terms: List[Dict[str, Any]]
     related_terms: List[Dict[str, Any]]
     bpor_terminology_matches: List[Dict[str, Any]]
+    cpms_terminology_matches: List[Dict[str, Any]]
+    question_intent_context: NotRequired[Dict[str, Any]]
     semantic_context: str
     question_intents: NotRequired[List[str]]
     sql_execution_history: NotRequired[List[Dict[str, Any]]]
@@ -72,6 +76,22 @@ class AgentState(TypedDict):
     # Reflexive validation and final response evaluation
     sql_answer: NotRequired[str | None]
     answer_published: NotRequired[bool | None]
+    answer_verified: NotRequired[bool | None]
+
+    # Corrective reflection tracking (not activated yet)
+    reflection_retry_count: NotRequired[int]
+    max_reflection_retries: NotRequired[int]
+    correction_action: NotRequired[str | None]
+    correction_feedback: NotRequired[dict | None]
+    reflection_history: NotRequired[list[dict[str, Any]]]
+    sql_correction_history: NotRequired[list[dict[str, Any]]]
+    sql_cycle_assessments: NotRequired[list[dict[str, Any]]]
+    total_corrective_seconds: NotRequired[float | None]
+    initial_candidate_answer: NotRequired[str | None]
+    final_candidate_answer: NotRequired[str | None]
+    initial_sql_query: NotRequired[str | None]
+    initial_context_grade: NotRequired[str | None]
+    correction_termination_reason: NotRequired[str | None]
 
 class MultiAgentRAGGraph:
     def __init__(
@@ -81,17 +101,20 @@ class MultiAgentRAGGraph:
         website_agent,
         reflection_agent,
         answer_agent,
+        sql_answer_correction_agent=None,
     ):
         self.sql_agent_bpor = sql_agent_bpor
         self.sql_agent_cpms = sql_agent_cpms
         self.website_agent = website_agent
         self.reflection_agent = reflection_agent
         self.answer_agent = answer_agent
+        self.sql_answer_correction_agent = sql_answer_correction_agent
         self.router_llm = ChatOpenAI(
             model="gpt-4o-mini",
             temperature=0
         )
 
+        self.question_intent_identifier = QuestionIntentIdentifier()
         self.graph = self._build_graph()
 
         # Initialise Semantic Context Selectors
@@ -122,7 +145,6 @@ class MultiAgentRAGGraph:
         graph = StateGraph(AgentState)
 
         graph.add_node("choose_source", self.choose_source)
-        graph.add_node("sql_answer", self.sql_answer)
         graph.add_node("retrieve_context", self.retrieve_context)
         graph.add_node("grade_context", self.grade_context)
         graph.add_node("rewrite_question", self.rewrite_question)
@@ -155,7 +177,8 @@ class MultiAgentRAGGraph:
         )
 
         graph.add_edge("rewrite_question", "retrieve_context")
-        graph.add_edge("sql_answer", END)
+        graph.add_edge("sql_cpms", END)
+        graph.add_edge("sql_bpor", END)
         graph.add_edge("generate_answer", END)
 
         return graph.compile()
@@ -234,6 +257,62 @@ class MultiAgentRAGGraph:
 
         return sorted(intents)
 
+    @staticmethod
+    def _is_successful_sql(source):
+
+        query = source.get("query") or ""
+        observation = source.get("result") or ""
+
+        if not query.strip():
+            return False
+
+        if not observation.strip():
+            return False
+
+        error_patterns = [
+            r"^\s*Error:",
+            r"sqlite3\.\w*Error",
+            r"sqlalchemy\.exc\.",
+            r"no such column:",
+            r"no such table:",
+            r"syntax error",
+            r"database is locked",
+            r"RESULT TRUNCATED",
+            r"OUTPUT TRUNCATED",
+        ]
+
+        return not any(
+            re.search(
+                pattern,
+                observation,
+                flags=re.IGNORECASE | re.MULTILINE,
+            )
+            for pattern in error_patterns
+        )
+
+    def _validated_sql_sources(self, sources, reported_sql_executed):
+        if reported_sql_executed is False:
+            return []
+        return [source for source in sources if self._is_successful_sql(source)]
+
+    @staticmethod
+    def _publication_decision(sql_answer, context_grade, sql_executed):
+        if sql_executed is not True or context_grade not in ("FULL", "PARTIAL", "NONE"):
+            context_grade = "NONE"
+        if context_grade == "FULL":
+            if isinstance(sql_answer, str) and sql_answer.strip():
+                return context_grade, sql_answer, True
+            context_grade = "PARTIAL"
+        if context_grade == "PARTIAL":
+            return context_grade, (
+                "The database query was executed, but the Reflection Agent identified "
+                "limitations in the supporting evidence or answer. "
+                "A fully verified answer is not available."
+            ), False
+        return context_grade, (
+            "The available database evidence is insufficient to provide a verified answer."
+        ), False
+
     def run_sql_bpor(self, state):
         """Execute and validate a question against the BPoR database."""
 
@@ -310,237 +389,129 @@ class MultiAgentRAGGraph:
             len(pre_sql_semantic_context)
         )
 
-        # 3. Execute the SQL Agent
-        result = self.sql_agent_bpor.answer(
-            question=question,
-            semantic_context=pre_sql_semantic_context,
-        )
+        # Bind the original intent to every corrective cycle.
+        from copy import deepcopy
+        from src.utils.sql_corrective_execution import run_corrective_execution
 
-        sql_answer = (
-            result.get("answer")
-            or result.get("output")
-            or "No verified database answer is available."
-        )
+        assessments = []
 
-        sql_executed = result.get("sql_executed", False)
+        def execute_sql(_original, context, feedback):
+            kwargs = dict(question=question, semantic_context=context)
+            if feedback is not None:
+                kwargs["correction_feedback"] = feedback
+            return self.sql_agent_bpor.answer(**kwargs)
 
-        execution_history = result.get(
-            "execution_history"
-        )
-
-
-        accepted_execution_history = result.get(
-            "accepted_execution_history"
-        )
-
-        validation_history = (
-            accepted_execution_history
-            if accepted_execution_history is not None
-            else execution_history
-        )
-
-        logger.debug(
-            "\n=== BPOR SQL EXECUTION HISTORY ===\n"
-            "%s\n"
-            "=== END BPOR SQL EXECUTION HISTORY ===",
-            json.dumps(
-                validation_history,
-                indent=2,
-                ensure_ascii=False,
-                default=str,
-            )
-        )
-
-        intermediate_steps = result.get(
-            "intermediate_steps", []
-        ) or []
-
-        # 4. Capture SQL execution evidence
-        sources = []
-
-        for action, observation in intermediate_steps:
-
-            if action.tool != "sql_db_query":
-                continue
-
-            tool_input = action.tool_input
-
-            if isinstance(tool_input, dict):
-                sql_query = tool_input.get("query", "")
-            else:
-                sql_query = str(tool_input or "")
-
-            sql_result = str(
-                observation if observation is not None else ""
-            )
-
-            sources.append({
-                "type": "sql_database",
-                "database": "BPoR",
-                "query": sql_query,
-                "result": sql_result,
-            })
-
-        # 5. Handle unsuccessful SQL execution
-        if not sql_executed or not sources:
-
-            logger.warning("BPoR SQL execution failed.")
-
-            logger.debug(
-                "\n=== BPOR SQL EXECUTION FAILURE DETAILS ===\n"
-                "%s\n"
-                "=== END BPOR SQL EXECUTION FAILURE DETAILS ===",
-                sql_answer
-            )
-
-            return {
-                "sql_result": sql_answer,
-                "answer": sql_answer,
-                "context_grade": "NONE",
-                "semantic_context": pre_sql_semantic_context,
-                "sources": sources,
-
-                # Structured information retrieval evaluation
-                "sql_query": (
-                    sources[-1]["query"] if sources else ""
-                ),
-                "sql_executed": sql_executed,
-                "sql_context": "",
-                "sql_execution_history": execution_history or [],
-
-                # Semantic context retrieval evaluation
-                "pre_sql_semantic_context": pre_sql_semantic_context,
-                "post_sql_semantic_context": "",
-
-                # Reflexive validation and response evaluation
-                "sql_answer": sql_answer,
-                "sql_validation_result": {},
-                "answer_published": False,
-
-                "sql_full_execution_history": execution_history or [],
-
-                "sql_accepted_execution_history": (
-                    accepted_execution_history or []
-                ),
-            }
-
-        # 6. Retrieve the final executed SQL query
-        final_source = sources[-1]
-
-        sql_query = final_source["query"]
-
-        sql_context = (
-            f"Database: BPoR\n"
-            f"SQL: {sql_query}\n"
-            f"Result: {final_source['result']}"
-        )
-
-        # 7. Retrieve post-SQL semantic context
-        semantic_context = (
-            self.bpor_semantic_selector.get_context(
-                question=original_question,
-                sql_query=sql_query,
+        def reflect(_original, result):
+            query = result.get("final_sql_query") or ""
+            history = result.get("accepted_execution_history") or []
+            sources = [dict(type="sql_database", database="BPoR",
+                            query=r.get("query"), result=r.get("result"))
+                       for r in history if r.get("sql_executed") is True]
+            evidence = "\n\n".join(
+                f"Database: BPoR\nSQL: {r['query']}\nResult: {r['result']}"
+                for r in sources)
+            context = self.bpor_semantic_selector.get_context(
+                question=original_question, sql_query=query,
                 canonical_concepts=canonical_concepts,
                 bpor_terminology_matches=bpor_terminology_matches,
             )
-        )
-
-        logger.debug(
-            "\n=== BPOR POST-SQL SEMANTIC CONTEXT ===\n"
-            "%s\n"
-            "=== END BPOR POST-SQL SEMANTIC CONTEXT ===",
-            semantic_context
-        )
-
-
-        # =============================================
-        # IDENTIFY QUESTION INTENTS
-        # =============================================
-
-        question_intents = (
-            self._identify_bpor_question_intents(
-                question=original_question,
-                sql_query=sql_query,
+            question_intents = self._identify_bpor_question_intents(
+                question=original_question, sql_query=query,
                 terminology_matches=bpor_terminology_matches,
             )
-        )
+            self.reflection_agent.last_validation_result = {}
+            try:
+                grade = self.reflection_agent.grade_context(
+                    question=original_question, sql_context=evidence,
+                    sql_query=query, semantic_context=context,
+                    sql_executed=result.get("sql_executed") is True,
+                    proposed_answer=result.get("answer") or "",
+                    question_intents=question_intents,
+                    execution_history=history,
+                )
+            except Exception:
+                assessments.append(dict(context=context, evidence=evidence, sources=sources,
+                    validation=deepcopy(self.reflection_agent.last_validation_result)))
+                raise
+            snapshot = deepcopy(self.reflection_agent.last_validation_result)
+            if not isinstance(snapshot, dict) or snapshot.get("context_grade") != grade:
+                snapshot = {"context_grade": "NONE"}
+            assessments.append(dict(context=context, evidence=evidence,
+                                    sources=sources, validation=deepcopy(snapshot),
+                                    question_intents=deepcopy(question_intents)))
+            return snapshot
 
-        logger.debug(
-            "\n=== BPOR QUESTION INTENTS ===\n"
-            "Original question: %s\n"
-            "Question intents: %s",
-            original_question,
-            question_intents
-        )
+        correction_agent = getattr(self, "sql_answer_correction_agent", None)
 
-        # 8. Invoke the Reflection Agent
-        context_grade = self.reflection_agent.grade_context(
-            question=original_question,
-            sql_context=sql_context,
-            sql_query=sql_query,
-            semantic_context=semantic_context,
-            sql_executed=sql_executed,
-            proposed_answer=sql_answer,
-            question_intents=question_intents,
-            execution_history=validation_history,
-        )
-
-        validation_result = (
-            self.reflection_agent.last_validation_result
-        )
-
-        # 9. Control publication of the answer
-        if context_grade == "FULL":
-            final_answer = sql_answer
-
-        elif context_grade == "PARTIAL":
-            final_answer = (
-                "The database query was executed, but the "
-                "Reflection Agent identified limitations "
-                "in the supporting evidence or answer. "
-                "A fully verified answer is not available."
+        def regenerate_answer(_original, result, feedback):
+            if not assessments:
+                raise ValueError("Missing post-execution semantic context")
+            return correction_agent.regenerate(
+                question=original_question,
+                sql_result=result,
+                correction_feedback=feedback,
+                semantic_context=assessments[-1]["context"],
             )
 
-        else:
-            final_answer = (
-                "The available database evidence is insufficient "
-                "to provide a verified answer."
-            )
-
-        # 10. Update the Supervisor Graph state
+        outcome = run_corrective_execution(
+            question=original_question, database="BPoR",
+            semantic_context=pre_sql_semantic_context,
+            execute_sql=execute_sql, reflect=reflect,
+            regenerate_answer=regenerate_answer if correction_agent is not None else None,
+            max_retries=state.get("max_reflection_retries", 2),
+        )
+        cycles = outcome["cycles"]
+        last = cycles[-1] if cycles else {}
+        result = last.get("result", {})
+        assessment = assessments[-1] if "validation" in last and assessments else {}
+        validation = last.get("validation", {})
+        executed = result.get("sql_executed") is True
+        grade = validation.get("context_grade", "NONE")
+        accepted = (
+            outcome["accepted"] is True
+            and outcome["correction_action"] == "ACCEPT"
+            and result.get("answer_verified") is True
+        )
+        if not accepted and grade == "FULL":
+            grade = "PARTIAL"
+        grade, answer, published = self._publication_decision(
+            outcome["answer"] if accepted else None, grade, executed)
+        if not accepted:
+            published = False
+            if outcome["correction_action"] == "REQUEST_CLARIFICATION":
+                answer = "Please clarify the intended business definition or requested study population before I can provide a verified answer."
+        initial = cycles[0] if cycles else {}
         return {
-            "sql_result": sql_answer,
-            "answer": final_answer,
-            "sources": sources,
-            "context_grade": context_grade,
-            "semantic_context": semantic_context,
-            "question_intents": question_intents,
-            "sql_execution_history": validation_history or [],
-            "sql_validation_result": validation_result,
-
-            # Structured information retrieval evaluation
-            "sql_query": sql_query,
-            "sql_executed": sql_executed,
-            "sql_context": sql_context,
-
-            # Semantic context retrieval evaluation
+            "question_intents": assessment.get("question_intents", []),
+            "sql_result": result.get("answer"), "answer": answer,
+            "sources": assessment.get("sources", []) if published else [],
+            "context_grade": grade, "sql_query": result.get("final_sql_query") or "",
+            "sql_executed": executed, "sql_context": assessment.get("evidence", ""),
+            "sql_execution_history": result.get("accepted_execution_history") or [],
+            "sql_full_execution_history": result.get("execution_history") or [],
+            "sql_accepted_execution_history": result.get("accepted_execution_history") or [],
+            "semantic_context": assessment.get("context", pre_sql_semantic_context),
             "pre_sql_semantic_context": pre_sql_semantic_context,
-            "post_sql_semantic_context": semantic_context,
-
-            # Reflexive validation and response evaluation
-            "sql_answer": sql_answer,
-            "answer_published": context_grade == "FULL",
-
-            "sql_full_execution_history": execution_history or [],
-
-            "sql_accepted_execution_history": (
-                accepted_execution_history or []
-            ),
+            "post_sql_semantic_context": assessment.get("context", ""),
+            "sql_answer": result.get("answer"), "sql_validation_result": validation,
+            "answer_published": published,
+            "answer_verified": published,
+            "reflection_retry_count": outcome["reflection_retry_count"],
+            "max_reflection_retries": outcome["max_reflection_retries"],
+            "correction_action": outcome["correction_action"],
+            "correction_feedback": last.get("feedback"),
+            "reflection_history": [c.get("validation", {}) for c in cycles],
+            "sql_correction_history": cycles,
+            "sql_cycle_assessments": deepcopy(assessments),
+            "total_corrective_seconds": outcome.get("total_corrective_seconds"),
+            "initial_candidate_answer": initial.get("result", {}).get("answer"),
+            "final_candidate_answer": result.get("answer"),
+            "initial_sql_query": initial.get("result", {}).get("final_sql_query"),
+            "initial_context_grade": initial.get("validation", {}).get("context_grade"),
+            "correction_termination_reason": outcome["correction_termination_reason"],
         }
 
 
-
-    
     def run_sql_cpms(self, state):
         """Execute a question against the CPMS database."""
 
@@ -552,6 +523,17 @@ class MultiAgentRAGGraph:
         )
 
         canonical_concepts = state.get("canonical_concepts", [])
+        cpms_terminology_matches = state.get("cpms_terminology_matches", [])
+        question_intent_context = self.question_intent_identifier.identify(
+            question=original_question,
+            database="CPMS",
+            normalized_question=question,
+            canonical_concepts=canonical_concepts,
+            cpms_terminology_matches=cpms_terminology_matches,
+        )
+        question_intents = question_intent_context.get("confirmed_intents", [])
+        logger.debug("CPMS terminology matches: %s", json.dumps(cpms_terminology_matches, ensure_ascii=False))
+        logger.debug("CPMS intent context: %s", json.dumps(question_intent_context, ensure_ascii=False))
 
         logger.debug(
             "\n=== CPMS SEMANTIC INPUT ===\n"
@@ -566,6 +548,8 @@ class MultiAgentRAGGraph:
                 question=original_question,
                 sql_query="",
                 canonical_concepts=canonical_concepts,
+                intent_context=question_intent_context,
+                cpms_terminology_matches=cpms_terminology_matches,
             )
         )
 
@@ -600,276 +584,123 @@ class MultiAgentRAGGraph:
             len(pre_sql_semantic_context)
         )
 
-        # Execute the SQL Agent.
-        # Execute the SQL Agent with selected semantic context.
-        result = self.sql_agent_cpms.answer(
-            question=question,
+        # Bind the original intent to every corrective cycle.
+        from copy import deepcopy
+        from src.utils.sql_corrective_execution import run_corrective_execution
+
+        assessments = []
+
+        def execute_sql(_original, context, feedback):
+            kwargs = dict(question=question, semantic_context=context)
+            if feedback is not None:
+                kwargs["correction_feedback"] = feedback
+            return self.sql_agent_cpms.answer(**kwargs)
+
+        def reflect(_original, result):
+            query = result.get("final_sql_query") or ""
+            history = result.get("accepted_execution_history") or []
+            sources = [dict(type="sql_database", database="CPMS",
+                            query=r.get("query"), result=r.get("result"))
+                       for r in history if r.get("sql_executed") is True]
+            evidence = "\n\n".join(
+                f"Database: CPMS\nSQL: {r['query']}\nResult: {r['result']}"
+                for r in sources)
+            context = self.cpms_semantic_selector.get_context(
+                question=original_question, sql_query=query,
+                canonical_concepts=canonical_concepts,
+                intent_context=question_intent_context,
+                cpms_terminology_matches=cpms_terminology_matches,
+            )
+            self.reflection_agent.last_validation_result = {}
+            try:
+                grade = self.reflection_agent.grade_context(
+                    question=original_question, sql_context=evidence,
+                    sql_query=query, semantic_context=context,
+                    sql_executed=result.get("sql_executed") is True,
+                    proposed_answer=result.get("answer") or "",
+                    question_intents=question_intent_context,
+                    execution_history=history,
+                )
+            except Exception:
+                assessments.append(dict(context=context, evidence=evidence, sources=sources,
+                    validation=deepcopy(self.reflection_agent.last_validation_result)))
+                raise
+            snapshot = deepcopy(self.reflection_agent.last_validation_result)
+            if not isinstance(snapshot, dict) or snapshot.get("context_grade") != grade:
+                snapshot = {"context_grade": "NONE"}
+            assessments.append(dict(context=context, evidence=evidence,
+                                    sources=sources, validation=deepcopy(snapshot)))
+            return snapshot
+
+        correction_agent = getattr(self, "sql_answer_correction_agent", None)
+
+        def regenerate_answer(_original, result, feedback):
+            if not assessments:
+                raise ValueError("Missing post-execution semantic context")
+            return correction_agent.regenerate(
+                question=original_question,
+                sql_result=result,
+                correction_feedback=feedback,
+                semantic_context=assessments[-1]["context"],
+            )
+
+        outcome = run_corrective_execution(
+            question=original_question, database="CPMS_RAG",
             semantic_context=pre_sql_semantic_context,
+            execute_sql=execute_sql, reflect=reflect,
+            regenerate_answer=regenerate_answer if correction_agent is not None else None,
+            max_retries=state.get("max_reflection_retries", 2),
         )
-
-        # Capture SQL execution histories for evaluation.
-        execution_history = (
-            result.get("execution_history")
-            if isinstance(result, dict)
-            else None
+        cycles = outcome["cycles"]
+        last = cycles[-1] if cycles else {}
+        result = last.get("result", {})
+        assessment = assessments[-1] if "validation" in last and assessments else {}
+        validation = last.get("validation", {})
+        executed = result.get("sql_executed") is True
+        grade = validation.get("context_grade", "NONE")
+        accepted = (
+            outcome["accepted"] is True
+            and outcome["correction_action"] == "ACCEPT"
+            and result.get("answer_verified") is True
         )
-
-        accepted_execution_history = (
-            result.get("accepted_execution_history")
-            if isinstance(result, dict)
-            else None
-        )
-
-        validation_history = (
-            accepted_execution_history
-            if accepted_execution_history is not None
-            else execution_history
-        )
-
-        logger.debug(
-            "\n=== SQL CPMS DEBUG ===\n"
-            "Result type: %s",
-            type(result)
-        )
-
-        # Extract answer and execution steps.
-        if isinstance(result, dict):
-            sql_answer = (
-                result.get("output")
-                or result.get("answer")
-                or result.get("result")
-            )
-
-            intermediate_steps = (
-                result.get("intermediate_steps") or []
-            )
-
-            reported_sql_executed = result.get(
-                "sql_executed"
-            )
-
-        elif isinstance(result, str):
-            sql_answer = result
-            intermediate_steps = []
-            reported_sql_executed = None
-
-        else:
-            sql_answer = (
-                str(result)
-                if result is not None
-                else None
-            )
-            intermediate_steps = []
-            reported_sql_executed = None
-
-        if not sql_answer:
-            sql_answer = (
-                "The SQL Agent did not return an answer."
-            )
-
-        # Extract all executed SQL queries.
-        sources = []
-
-        for action, observation in intermediate_steps:
-
-            if action.tool != "sql_db_query":
-                continue
-
-            tool_input = action.tool_input
-
-            if isinstance(tool_input, dict):
-                sql_query = (
-                    tool_input.get("query") or ""
-                )
-            else:
-                sql_query = str(tool_input or "")
-
-            sql_result = str(
-                observation
-                if observation is not None
-                else ""
-            )
-
-            sources.append({
-                "type": "sql_database",
-                "database": "CPMS",
-                "query": sql_query,
-                "result": sql_result,
-            })
-
-        # Detect unsuccessful SQL executions.
-        def is_successful_sql(source):
-
-            query = source.get("query") or ""
-            observation = source.get("result") or ""
-
-            if not query.strip():
-                return False
-
-            if not observation.strip():
-                return False
-
-            error_patterns = [
-                r"^\s*Error:",
-                r"sqlite3\.\w*Error",
-                r"sqlalchemy\.exc\.",
-                r"no such column:",
-                r"no such table:",
-                r"syntax error",
-                r"database is locked",
-                r"RESULT TRUNCATED",
-                r"OUTPUT TRUNCATED",
-            ]
-
-            return not any(
-                re.search(
-                    pattern,
-                    observation,
-                    flags=re.IGNORECASE | re.MULTILINE,
-                )
-                for pattern in error_patterns
-            )
-
-        successful_sql_sources = [
-            source
-            for source in sources
-            if is_successful_sql(source)
-        ]
-
-        # Verify execution from actual tool observations.
-        sql_executed = bool(successful_sql_sources)
-
-        # Respect an explicit failure reported by SQLAgent.
-        if reported_sql_executed is False:
-            sql_executed = False
-            successful_sql_sources = []
-
-        # Select the latest successful query.
-        sql_query = (
-            successful_sql_sources[-1]["query"]
-            if successful_sql_sources
-            else ""
-        )
-
-        # Build SQL evidence for ReflectionAgent.
-        sql_context = "\n\n".join(
-            f"Database: {source['database']}\n"
-            f"SQL: {source['query']}\n"
-            f"Result: {source['result']}"
-            for source in successful_sql_sources
-        )
-
-        # Grade evidence using the ORIGINAL question.
-        semantic_context = self.cpms_semantic_selector.get_context(
-            question=original_question,
-            sql_query=sql_query,
-            canonical_concepts=canonical_concepts,
-        )
-
-        logger.debug(
-            "\n=== CPMS POST-SQL SEMANTIC CONTEXT ===\n"
-            "%s\n"
-            "=== END CPMS POST-SQL SEMANTIC CONTEXT ===",
-            semantic_context[:5000]
-        )
-
-        context_grade = self.reflection_agent.grade_context(
-            question=original_question,
-            sql_context=sql_context,
-            sql_query=sql_query,
-            semantic_context=semantic_context,
-            sql_executed=sql_executed,
-            proposed_answer=sql_answer,
-            execution_history=validation_history,
-        )
-
-        # Capture detailed Reflection Agent validation.
-        validation_result = (
-            self.reflection_agent.last_validation_result
-        )
-
-        # Do not treat unsuccessful execution as evidence.
-        if not sql_executed:
-            context_grade = "NONE"
-
-        # Preserve source structure when no SQL was executed.
-        if not sources:
-            sources = [{
-                "type": "sql_database",
-                "database": "CPMS",
-                "query": None,
-                "result": None,
-            }]
-
-        logger.debug(
-            "\n=== SQL CPMS VALIDATION ===\n"
-            "SQL ANSWER: %s\n"
-            "SQL SOURCES: %s\n"
-            "SQL EXECUTED: %s\n"
-            "SUCCESSFUL SQL SOURCES: %s\n"
-            "SQL QUERY: %s\n"
-            "SQL CONTEXT: %s",
-            sql_answer,
-            sources,
-            sql_executed,
-            len(successful_sql_sources),
-            sql_query,
-            sql_context[:3000]
-        )
-
-        logger.info(
-            "CPMS SQL context grade: %s",
-            context_grade
-        )
-
-        # Control publication of the answer.
-        if context_grade == "FULL":
-            final_answer = sql_answer
-
-        elif context_grade == "PARTIAL":
-            final_answer = (
-                "The database query was executed, but the "
-                "Reflection Agent identified limitations "
-                "in the supporting evidence or answer. "
-                "A fully verified answer is not available."
-            )
-
-        else:
-            final_answer = (
-                "The available database evidence is insufficient "
-                "to provide a verified answer."
-            )
-
+        if not accepted and grade == "FULL":
+            grade = "PARTIAL"
+        grade, answer, published = self._publication_decision(
+            outcome["answer"] if accepted else None, grade, executed)
+        if not accepted:
+            published = False
+            if outcome["correction_action"] == "REQUEST_CLARIFICATION":
+                answer = "Please clarify the intended business definition or specialty assignment scope before I can provide a verified answer."
+        initial = cycles[0] if cycles else {}
         return {
-            # Existing RAG outputs
-            "sql_result": sql_answer,
-            "answer": final_answer,
-            "sources": sources,
-            "context_grade": context_grade,
-
-            # Structured information retrieval evaluation
-            "sql_query": sql_query,
-            "sql_executed": sql_executed,
-            "sql_context": sql_context,
-
-            # SQL execution histories
-            "sql_execution_history": validation_history or [],
-            "sql_full_execution_history": execution_history or [],
-            "sql_accepted_execution_history": (
-                accepted_execution_history or []
-            ),
-
-            # Semantic context retrieval evaluation
-            "semantic_context": semantic_context,
+            "question_intent_context": question_intent_context,
+            "question_intents": question_intents,
+            "sql_result": result.get("answer"), "answer": answer,
+            "sources": assessment.get("sources", []) if published else [],
+            "context_grade": grade, "sql_query": result.get("final_sql_query") or "",
+            "sql_executed": executed, "sql_context": assessment.get("evidence", ""),
+            "sql_execution_history": result.get("accepted_execution_history") or [],
+            "sql_full_execution_history": result.get("execution_history") or [],
+            "sql_accepted_execution_history": result.get("accepted_execution_history") or [],
+            "semantic_context": assessment.get("context", pre_sql_semantic_context),
             "pre_sql_semantic_context": pre_sql_semantic_context,
-            "post_sql_semantic_context": semantic_context,
-
-            # Reflexive validation evaluation
-            "sql_answer": sql_answer,
-            "sql_validation_result": validation_result,
-
-            # Final response evaluation
-            "answer_published": context_grade == "FULL",
+            "post_sql_semantic_context": assessment.get("context", ""),
+            "sql_answer": result.get("answer"), "sql_validation_result": validation,
+            "answer_published": published,
+            "answer_verified": published,
+            "reflection_retry_count": outcome["reflection_retry_count"],
+            "max_reflection_retries": outcome["max_reflection_retries"],
+            "correction_action": outcome["correction_action"],
+            "correction_feedback": last.get("feedback"),
+            "reflection_history": [c.get("validation", {}) for c in cycles],
+            "sql_correction_history": cycles,
+            "sql_cycle_assessments": deepcopy(assessments),
+            "total_corrective_seconds": outcome.get("total_corrective_seconds"),
+            "initial_candidate_answer": initial.get("result", {}).get("answer"),
+            "final_candidate_answer": result.get("answer"),
+            "initial_sql_query": initial.get("result", {}).get("final_sql_query"),
+            "initial_context_grade": initial.get("validation", {}).get("context_grade"),
+            "correction_termination_reason": outcome["correction_termination_reason"],
         }
 
 
@@ -911,16 +742,6 @@ class MultiAgentRAGGraph:
     def route_after_question(self, state: AgentState):
         return state["route"]
 
-    def sql_answer(self, state: AgentState):
-        result = self.sql_agent.answer(
-            state["current_question"]
-        )
-
-        return {
-            "answer": result["answer"],
-            "sources": ["sql_database"],
-            "context_grade": "SQL",
-        }
 
     def retrieve_context(self, state: AgentState):
         question = state["current_question"]
@@ -1060,6 +881,75 @@ class MultiAgentRAGGraph:
             "sources": state["website_docs"] + state["dataset_docs"]
         } 
 
+
+    def _sql_evaluation_record(self, state, experiment_id, elapsed):
+        """Build an independent research record from the completed graph state."""
+        from hashlib import sha256
+        from uuid import uuid4
+
+        database = "CPMS_RAG" if state["route"] == "sql_cpms" else "BPoR"
+        agent = self.sql_agent_cpms if database == "CPMS_RAG" else self.sql_agent_bpor
+
+        def scalar(obj, name):
+            value = getattr(obj, name, None)
+            return value if type(value) in (str, int, float, bool) else None
+
+        def model(obj):
+            llm = getattr(obj, "llm", None)
+            return scalar(llm, "model_name") or scalar(llm, "model")
+
+        layer = getattr(agent, "semantic_layer", None)
+        layer_hash = None
+        if isinstance(layer, dict):
+            layer_hash = sha256(json.dumps(layer, sort_keys=True,
+                ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode("utf-8")).hexdigest()
+        config = {
+            "sql_model": model(agent),
+            "reflection_model": model(self.reflection_agent),
+            "router_model": scalar(self.router_llm, "model_name"),
+            "answer_correction_model": model(getattr(self, "sql_answer_correction_agent", None)),
+            "max_context_chars": scalar(self.reflection_agent, "max_context_chars"),
+            "enable_context_optimisation": scalar(self.reflection_agent, "enable_context_optimisation"),
+            "max_reflection_retries": state.get("max_reflection_retries"),
+            "sql_max_iterations": scalar(getattr(agent, "agent", None), "max_iterations"),
+            "sql_max_execution_time": scalar(getattr(agent, "agent", None), "max_execution_time"),
+            "semantic_layer_version": layer.get("version") if isinstance(layer, dict) else None,
+            "semantic_layer_sha256": layer_hash,
+            "database_filename": getattr(agent, "db_path", None).name
+                if isinstance(getattr(agent, "db_path", None), Path) else None,
+        }
+        cycles = state.get("sql_correction_history") or []
+        initial = cycles[0].get("result", {}) if cycles else {}
+        final = cycles[-1].get("result", {}) if cycles else {}
+        fields = (
+            "question_id", "question_type", "question", "original_question",
+            "expanded_question", "current_question", "route", "canonical_concepts",
+            "protected_entities", "semantic_expansions", "ambiguous_terms", "related_terms",
+            "bpor_terminology_matches", "cpms_terminology_matches", "question_intents",
+            "question_intent_context", "semantic_context", "pre_sql_semantic_context",
+            "post_sql_semantic_context", "initial_sql_query", "sql_query", "sql_executed",
+            "sql_context", "initial_candidate_answer", "final_candidate_answer",
+            "initial_context_grade", "context_grade", "sql_validation_result",
+            "sql_execution_history", "sql_full_execution_history", "sql_accepted_execution_history",
+            "sql_correction_history", "reflection_history", "sql_cycle_assessments",
+            "reflection_retry_count", "max_reflection_retries", "correction_action",
+            "correction_feedback", "correction_termination_reason", "answer_published",
+            "answer_verified", "total_corrective_seconds",
+        )
+        record = {key: state.get(key) for key in fields}
+        record.update(
+            schema_version=1, run_id=uuid4().hex, experiment_id=experiment_id,
+            database=database, configuration=config,
+            initial_sql_result=initial.get("final_sql_result"),
+            final_sql_result=final.get("final_sql_result"),
+            final_sql_query=state.get("sql_query"),
+            published_answer=state.get("answer") if state.get("answer_published") is True else None,
+            generated_answer=state.get("answer"),
+            total_response_seconds=elapsed,
+            actual_token_usage=None,
+        )
+        return record
+
     def answer(
         self,
         question: str,
@@ -1068,6 +958,7 @@ class MultiAgentRAGGraph:
         question_id: str | None = None,
         question_type: str | None = None,
         normalisation_result=None,
+        experiment_id: str | None = None,
     ):
 
         normalisation_result = normalisation_result or {}
@@ -1078,7 +969,9 @@ class MultiAgentRAGGraph:
             or question
         )
 
-        return self.graph.invoke(
+        from time import perf_counter
+        started = perf_counter()
+        result = self.graph.invoke(
             {
                 "question": question,
                 "original_question": question,
@@ -1104,6 +997,8 @@ class MultiAgentRAGGraph:
                 "bpor_terminology_matches": normalisation_result.get(
                     "bpor_terminology_matches", []
                 ),
+                "cpms_terminology_matches": normalisation_result.get("cpms_terminology_matches", []),
+                "question_intent_context": {},
                 "semantic_context": "",
 
                 # SQL validation metadata
@@ -1126,6 +1021,22 @@ class MultiAgentRAGGraph:
                 # Reflexive validation and response evaluation
                 "sql_answer": None,
                 "answer_published": None,
+                "answer_verified": None,
+
+                # Per-question corrective reflection state
+                "reflection_retry_count": 0,
+                "max_reflection_retries": 2,
+                "correction_action": None,
+                "correction_feedback": None,
+                "reflection_history": [],
+                "sql_correction_history": [],
+                "sql_cycle_assessments": [],
+                "total_corrective_seconds": None,
+                "initial_candidate_answer": None,
+                "final_candidate_answer": None,
+                "initial_sql_query": None,
+                "initial_context_grade": None,
+                "correction_termination_reason": None,
 
                 "route": None,
                 "website_docs": [],
@@ -1143,3 +1054,7 @@ class MultiAgentRAGGraph:
                 "question_type": question_type,
             }
         )
+        if evaluation_mode and result.get("route") in ("sql_cpms", "sql_bpor"):
+            record = self._sql_evaluation_record(result, experiment_id, perf_counter() - started)
+            result["evaluation_record"] = save_evaluation_record(record)
+        return result

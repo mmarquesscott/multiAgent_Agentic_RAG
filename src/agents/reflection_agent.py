@@ -1,7 +1,9 @@
 import re
+from time import perf_counter
+from copy import deepcopy
 import json
 
-from typing import Optional, Literal, Any, Dict, List
+from typing import Optional, Literal, Any, Dict, List, Union
 from pydantic import BaseModel, Field
 from langchain_openai import ChatOpenAI
 
@@ -12,6 +14,8 @@ logger = logging.getLogger(__name__)
 from src.utils.sql_semantic_validator import (
     SQLSemanticValidator
 )
+
+from src.utils.semantic_context_optimiser import optimise_context
 
 ValidationStatus = Literal[
     "PASS",
@@ -501,6 +505,7 @@ class ReflectionAgent:
         llm=None,
         model: str = "gpt-4o-mini",
         max_context_chars: int = 20000,
+        enable_context_optimisation: bool = False,
     ):
 
         logger.info("ReflectionAgent initialised")
@@ -517,6 +522,9 @@ class ReflectionAgent:
         )
 
         self.max_context_chars = max_context_chars
+        if type(enable_context_optimisation) is not bool:
+            raise TypeError("enable_context_optimisation must be bool")
+        self.enable_context_optimisation = enable_context_optimisation
 
         self.sql_validator = SQLSemanticValidator(
             dialect="sqlite"
@@ -566,6 +574,19 @@ class ReflectionAgent:
         )
 
     @staticmethod
+    def _can_delegate_rule(check: Dict[str, Any]) -> bool:
+        """Respect explicit resolution policy; preserve legacy delegation."""
+        if (check.get("status") != "UNKNOWN"
+                or check.get("validation_method") != "llm_required"
+                or not check.get("rule_id")):
+            return False
+        if ("llm_resolution_allowed" in check
+                or check.get("validation_type") == "specialty_assignment_scope"):
+            return (check.get("llm_resolution_allowed") is True
+                    and check.get("llm_required") is True)
+        return True
+
+    @staticmethod
     def _prepare_validation_context(
         deterministic_validation: Optional[Dict[str, Any]],
     ) -> Dict[str, Any]:
@@ -594,10 +615,7 @@ class ReflectionAgent:
             "all_rule_checks", []
         ):
 
-            if (
-                check.get("validation_method") == "llm_required"
-                and check.get("status") == "UNKNOWN"
-            ):
+            if ReflectionAgent._can_delegate_rule(check):
 
                 context["semantic_assessment_tasks"].append({
                     "rule_id": check.get("rule_id"),
@@ -649,20 +667,12 @@ class ReflectionAgent:
 
             rule_id = result.get("rule_id")
 
-            method = result.get("validation_method")
-
-            status = result.get("status")
-
             if rule_id:
                 processed_rule_ids.add(rule_id)
 
             # Only explicitly delegated semantic rules
             # may be resolved by the LLM.
-            if (
-                method == "llm_required"
-                and status == "UNKNOWN"
-                and rule_id
-            ):
+            if ReflectionAgent._can_delegate_rule(result):
 
                 matching_checks = llm_by_id.get(
                     rule_id, []
@@ -721,7 +731,9 @@ class ReflectionAgent:
         semantic_context: str = "",
         sql_executed: Optional[bool] = None,
         proposed_answer: str = "",
-        question_intents: Optional[List[str]] = None,
+        question_intents: Optional[
+            Union[List[str], Dict[str, Any]]
+        ] = None,
         execution_history: Optional[List[Dict]] = None,
     ) -> str:
         """
@@ -740,132 +752,182 @@ class ReflectionAgent:
         semantic verification.
         """
 
+        started = perf_counter()
         self.last_validation_result = {}
-
-        question = self._normalise_text(question)
-
-        website_context = self._normalise_text(
-            website_context
+        evidence_snapshot = dict(
+            original_semantic_context=semantic_context,
+            reflection_evidence=sql_context,
+            original_sql_query=sql_query,
+            original_proposed_answer=proposed_answer,
+            llm_semantic_context=None,
+            llm_reflection_evidence=None,
+            truncation_flags=None,
+            failure_reason=None,
         )
+        try:
 
-        dataset_context = self._normalise_text(
-            dataset_context
-        )
+            question = self._normalise_text(question)
 
-        sql_context = self._normalise_text(
-            sql_context
-        )
+            website_context = self._normalise_text(
+                website_context
+            )
 
-        sql_query = self._normalise_text(
-            sql_query
-        )
+            dataset_context = self._normalise_text(
+                dataset_context
+            )
 
-        semantic_context = self._normalise_text(
-            semantic_context
-        )
+            sql_context = self._normalise_text(
+                sql_context
+            )
 
-        proposed_answer = self._normalise_text(
-            proposed_answer
-        )
+            sql_query = self._normalise_text(
+                sql_query
+            )
 
-        if not question:
-            return "NONE"
+            semantic_context = self._normalise_text(
+                semantic_context
+            )
 
-        # Detect failed SQL evidence.
-        sql_failed = self._has_sql_error(sql_context)
+            proposed_answer = self._normalise_text(
+                proposed_answer
+            )
 
-        if sql_executed is False:
-            sql_failed = True
+            if not question:
+                evidence_snapshot["failure_reason"] = "missing_question"
+                return "NONE"
 
-        # SQL evidence cannot be considered valid
-        # if execution failed.
-        if sql_failed:
-            sql_context = ""
-            sql_query = ""
+            # Detect failed SQL evidence.
+            sql_failed = self._has_sql_error(sql_context)
 
-        # If no usable evidence remains, return NONE.
-        if not any([
-            website_context,
-            dataset_context,
-            sql_context,
-        ]):
-            return "NONE"
+            if sql_executed is False:
+                sql_failed = True
 
-        # Execute deterministic SQL validation before
-        # truncating the semantic context.
+            # SQL evidence cannot be considered valid
+            # if execution failed.
+            if sql_failed:
+                sql_context = ""
+                sql_query = ""
 
-        deterministic_validation = None
+            # If no usable evidence remains, return NONE.
+            if not any([
+                website_context,
+                dataset_context,
+                sql_context,
+            ]):
+                evidence_snapshot["failure_reason"] = "no_usable_evidence"
+                return "NONE"
 
-        if sql_context and sql_query and semantic_context:
+            # Execute deterministic SQL validation before
+            # truncating the semantic context.
 
-            deterministic_validation = (
-                self.sql_validator.validate(
-                    sql_query=sql_query,
-                    semantic_context=semantic_context,
-                    question_intents=question_intents,
-                    execution_history=execution_history,
-                    rule_context_complete=False,
+            optimisation_trace = {"enabled": self.enable_context_optimisation,
+                                  "applied": False, "excluded_paths": []}
+            projection = None
+            if self.enable_context_optimisation and sql_context and semantic_context:
+                try:
+                    projection = optimise_context(
+                        semantic_context, limit=self.max_context_chars, experimental=True
+                    )
+                    optimisation_trace.update(
+                        applied=True, original_characters=projection.original_characters,
+                        projected_characters=projection.projected_characters,
+                        excluded_paths=list(projection.excluded_paths),
+                        savings=projection.savings, exceeds_limit=projection.exceeds_limit,
+                    )
+                except (ValueError, TypeError, RecursionError) as exc:
+                    logger.warning("Semantic context optimisation rejected: %s", exc)
+                    optimisation_trace["error"] = str(exc)
+                    self.last_validation_result = {
+                        "context_grade": "NONE", "context_optimisation": optimisation_trace
+                    }
+                    evidence_snapshot["failure_reason"] = "invalid_semantic_context"
+                    return "NONE"
+
+            deterministic_validation = None
+
+            if sql_context and sql_query and semantic_context:
+
+                deterministic_validation = (
+                    self.sql_validator.validate(
+                        sql_query=sql_query,
+                        semantic_context=semantic_context,
+                        question_intents=question_intents,
+                        execution_history=execution_history,
+                        rule_context_complete=False,
+                    )
                 )
+
+                logger.debug(
+                    "\n=== DETERMINISTIC SQL VALIDATION ===\n%s",
+                    json.dumps(
+                        deterministic_validation,
+                        indent=2,
+                        ensure_ascii=False,
+                        default=str
+                    )
+                )
+
+            # Only the LLM-facing representation is replaced.
+            if projection is not None:
+                semantic_context = projection.llm_context
+
+            # Limit context sizes before the LLM call.
+            website_context, website_truncated = (
+                self._limit_context(website_context)
+            )
+
+            dataset_context, dataset_truncated = (
+                self._limit_context(dataset_context)
+            )
+
+            sql_context, sql_truncated = (
+                self._limit_context(sql_context)
+            )
+
+            semantic_context, semantic_truncated = (
+                self._limit_context(semantic_context)
+            )
+
+            sql_query, query_truncated = (
+                self._limit_context(sql_query)
+            )
+
+            proposed_answer, answer_truncated = (
+                self._limit_context(proposed_answer)
+            )
+
+            evidence_snapshot.update(
+                llm_semantic_context=semantic_context,
+                llm_reflection_evidence=sql_context,
+                truncation_flags=dict(website_context=website_truncated,
+                    dataset_context=dataset_truncated, sql_context=sql_truncated,
+                    sql_query=query_truncated, semantic_context=semantic_truncated,
+                    proposed_answer=answer_truncated),
+            )
+
+            # Incomplete SQL evidence cannot justify FULL.
+            sql_incomplete = (
+                sql_truncated
+                or query_truncated
+                or semantic_truncated
+                or answer_truncated
+            )
+
+            validation_context = self._prepare_validation_context(
+                deterministic_validation
             )
 
             logger.debug(
-                "\n=== DETERMINISTIC SQL VALIDATION ===\n%s",
+                "\n=== REFLECTION VALIDATION INPUT ===\n%s",
                 json.dumps(
-                    deterministic_validation,
+                    validation_context,
                     indent=2,
                     ensure_ascii=False,
-                    default=str
+                    default=str,
                 )
             )
 
-        # Limit context sizes before the LLM call.
-        website_context, website_truncated = (
-            self._limit_context(website_context)
-        )
-
-        dataset_context, dataset_truncated = (
-            self._limit_context(dataset_context)
-        )
-
-        sql_context, sql_truncated = (
-            self._limit_context(sql_context)
-        )
-
-        semantic_context, semantic_truncated = (
-            self._limit_context(semantic_context)
-        )
-
-        sql_query, query_truncated = (
-            self._limit_context(sql_query)
-        )
-
-        proposed_answer, answer_truncated = (
-            self._limit_context(proposed_answer)
-        )
-
-        # Incomplete SQL evidence cannot justify FULL.
-        sql_incomplete = (
-            sql_truncated
-            or query_truncated
-            or semantic_truncated
-            or answer_truncated
-        )
-
-        validation_context = self._prepare_validation_context(
-            deterministic_validation
-        )
-
-        logger.debug(
-            "\n=== REFLECTION VALIDATION INPUT ===\n%s",
-            json.dumps(
-                validation_context,
-                indent=2,
-                ensure_ascii=False,
-                default=str,
-            )
-        )
-
-        prompt = f"""
+            prompt = f"""
 You are a strict evidence evaluator for a
 multi-agent Retrieval-Augmented Generation system.
 
@@ -1945,234 +2007,243 @@ different types of supporting evidence.
     using both validation mechanisms.
 """
 
-                # Log the proposed answer before reflection
-        logger.debug(
-            "\n=== PROPOSED ANSWER ===\n"
-            "%s\n"
-            "=== END PROPOSED ANSWER ===",
-            proposed_answer
-        )
-
-        # Log the complete reflection prompt
-        logger.debug(
-            "\n=== COMPLETE REFLECTION PROMPT ===\n"
-            "%s\n"
-            "=== END REFLECTION PROMPT ===",
-            prompt
-        )
-
-        # Invoke the Reflection Agent's LLM
-        validation = self.validation_llm.invoke(
-            prompt
-        )
-
-        validation_results = validation.model_dump()
-
-        # Log the reflection validation results
-        logger.debug(
-            "\n=== REFLECTION VALIDATION ===\n%s",
-            json.dumps(
-                validation_results,
-                indent=2,
-                ensure_ascii=False,
-                default=str,
+                    # Log the proposed answer before reflection
+            logger.debug(
+                "\n=== PROPOSED ANSWER ===\n"
+                "%s\n"
+                "=== END PROPOSED ANSWER ===",
+                proposed_answer
             )
-        )
 
-        # ==================================================
-        # 1. Extract LLM business rule assessments
-        # ==================================================
-
-        llm_rule_checks = [
-            check.model_dump()
-            for check in validation.business_rule_checks
-        ]
-
-        logger.debug(
-            "\n=== LLM BUSINESS RULE CHECKS ===\n%s",
-            json.dumps(
-                llm_rule_checks,
-                indent=2,
-                ensure_ascii=False,
-                default=str,
+            # Log the complete reflection prompt
+            logger.debug(
+                "\n=== COMPLETE REFLECTION PROMPT ===\n"
+                "%s\n"
+                "=== END REFLECTION PROMPT ===",
+                prompt
             )
-        )
 
-        # ==================================================
-        # 2. Extract deterministic business rule assessments
-        # ==================================================
-
-        deterministic_checks = (
-            deterministic_validation.get(
-                "all_rule_checks", []
+            # Invoke the Reflection Agent's LLM
+            validation = self.validation_llm.invoke(
+                prompt
             )
-            if deterministic_validation is not None
-            else []
-        )
 
-        # ==================================================
-        # 3. Consolidate deterministic and LLM assessments
-        # ==================================================
+            validation_results = validation.model_dump()
 
-        consolidated_rule_checks = self._consolidate_rule_checks(
-            deterministic_checks=deterministic_checks,
-            llm_checks=llm_rule_checks,
-        )
-
-        logger.debug(
-            "\n=== CONSOLIDATED BUSINESS RULE CHECKS ===\n%s",
-            json.dumps(
-                consolidated_rule_checks,
-                indent=2,
-                ensure_ascii=False,
-                default=str,
+            # Log the reflection validation results
+            logger.debug(
+                "\n=== REFLECTION VALIDATION ===\n%s",
+                json.dumps(
+                    validation_results,
+                    indent=2,
+                    ensure_ascii=False,
+                    default=str,
+                )
             )
-        )
 
-        # ==================================================
-        # 4. Calculate mandatory rule compliance
-        # ==================================================
+            # ==================================================
+            # 1. Extract LLM business rule assessments
+            # ==================================================
 
-        mandatory_rule_compliance = (
-            validation.mandatory_rule_compliance
-        )
+            llm_rule_checks = [
+                check.model_dump()
+                for check in validation.business_rule_checks
+            ]
 
-        mandatory_checks = [
-            check
-            for check in consolidated_rule_checks
-            if check.get("mandatory", True)
-            and check.get("status") != "NOT_APPLICABLE"
-        ]
+            logger.debug(
+                "\n=== LLM BUSINESS RULE CHECKS ===\n%s",
+                json.dumps(
+                    llm_rule_checks,
+                    indent=2,
+                    ensure_ascii=False,
+                    default=str,
+                )
+            )
 
-        mandatory_statuses = [
-            check.get("status", "UNKNOWN")
-            for check in mandatory_checks
-        ]
+            # ==================================================
+            # 2. Extract deterministic business rule assessments
+            # ==================================================
 
-        # Confirmed violations take precedence.
-        if "FAIL" in mandatory_statuses:
-            mandatory_rule_compliance = "FAIL"
+            deterministic_checks = (
+                deterministic_validation.get(
+                    "all_rule_checks", []
+                )
+                if deterministic_validation is not None
+                else []
+            )
 
-        elif mandatory_rule_compliance == "FAIL":
-            mandatory_rule_compliance = "FAIL"
+            # ==================================================
+            # 3. Consolidate deterministic and LLM assessments
+            # ==================================================
 
-        # Unresolved mandatory rules prevent full compliance.
-        elif "UNKNOWN" in mandatory_statuses:
-            mandatory_rule_compliance = "UNKNOWN"
+            consolidated_rule_checks = self._consolidate_rule_checks(
+                deterministic_checks=deterministic_checks,
+                llm_checks=llm_rule_checks,
+            )
 
-        elif mandatory_rule_compliance == "UNKNOWN":
-            mandatory_rule_compliance = "UNKNOWN"
+            logger.debug(
+                "\n=== CONSOLIDATED BUSINESS RULE CHECKS ===\n%s",
+                json.dumps(
+                    consolidated_rule_checks,
+                    indent=2,
+                    ensure_ascii=False,
+                    default=str,
+                )
+            )
 
-        # All applicable mandatory rules have passed.
-        elif mandatory_checks:
-            if all(
-                status == "PASS"
-                for status in mandatory_statuses
+            # ==================================================
+            # 4. Calculate mandatory rule compliance
+            # ==================================================
+
+            mandatory_rule_compliance = (
+                validation.mandatory_rule_compliance
+            )
+
+            mandatory_checks = [
+                check
+                for check in consolidated_rule_checks
+                if check.get("mandatory", True)
+                and check.get("status") != "NOT_APPLICABLE"
+            ]
+
+            mandatory_statuses = [
+                check.get("status", "UNKNOWN")
+                for check in mandatory_checks
+            ]
+
+            # Confirmed violations take precedence.
+            if "FAIL" in mandatory_statuses:
+                mandatory_rule_compliance = "FAIL"
+
+            elif mandatory_rule_compliance == "FAIL":
+                mandatory_rule_compliance = "FAIL"
+
+            # Unresolved mandatory rules prevent full compliance.
+            elif "UNKNOWN" in mandatory_statuses:
+                mandatory_rule_compliance = "UNKNOWN"
+
+            elif mandatory_rule_compliance == "UNKNOWN":
+                mandatory_rule_compliance = "UNKNOWN"
+
+            # All applicable mandatory rules have passed.
+            elif mandatory_checks:
+                if all(
+                    status == "PASS"
+                    for status in mandatory_statuses
+                ):
+                    mandatory_rule_compliance = "PASS"
+
+            # SQL parsing failure prevents full verification.
+            if (
+                deterministic_validation is not None
+                and not deterministic_validation.get(
+                    "sql_parsed", False
+                )
+                and mandatory_rule_compliance != "FAIL"
             ):
-                mandatory_rule_compliance = "PASS"
+                mandatory_rule_compliance = "UNKNOWN"
 
-        # SQL parsing failure prevents full verification.
-        if (
-            deterministic_validation is not None
-            and not deterministic_validation.get(
-                "sql_parsed", False
+            logger.info(
+                "Consolidated mandatory rule compliance: %s",
+                mandatory_rule_compliance
             )
-            and mandatory_rule_compliance != "FAIL"
-        ):
-            mandatory_rule_compliance = "UNKNOWN"
 
-        logger.info(
-            "Consolidated mandatory rule compliance: %s",
-            mandatory_rule_compliance
-        )
+            # ==================================================
+            # 5. Evaluate the remaining validation dimensions
+            # ==================================================
 
-        # ==================================================
-        # 5. Evaluate the remaining validation dimensions
-        # ==================================================
+            validation_checks = [
+                validation.business_concept_alignment,
+                validation.entity_grain_correctness,
+                validation.aggregation_correctness,
+                validation.temporal_correctness,
+                mandatory_rule_compliance,
+                validation.evidence_completeness,
+                validation.answer_faithfulness,
+            ]
 
-        validation_checks = [
-            validation.business_concept_alignment,
-            validation.entity_grain_correctness,
-            validation.aggregation_correctness,
-            validation.temporal_correctness,
-            mandatory_rule_compliance,
-            validation.evidence_completeness,
-            validation.answer_faithfulness,
-        ]
+            # ==================================================
+            # 6. Determine the final context grade
+            # ==================================================
 
-        # ==================================================
-        # 6. Determine the final context grade
-        # ==================================================
+            if validation.evidence_relevance == "FAIL":
+                grade = "NONE"
 
-        if validation.evidence_relevance == "FAIL":
-            grade = "NONE"
+            elif validation.evidence_relevance != "PASS":
+                grade = "PARTIAL"
 
-        elif validation.evidence_relevance != "PASS":
-            grade = "PARTIAL"
+            elif any(
+                status in {"FAIL", "UNKNOWN"}
+                for status in validation_checks
+            ):
+                grade = "PARTIAL"
 
-        elif any(
-            status in {"FAIL", "UNKNOWN"}
-            for status in validation_checks
-        ):
-            grade = "PARTIAL"
+            else:
+                grade = "FULL"
 
-        else:
-            grade = "FULL"
+            # ==================================================
+            # 7. Apply evidence truncation safeguards
+            # ==================================================
 
-        # ==================================================
-        # 7. Apply evidence truncation safeguards
-        # ==================================================
+            # Prevent FULL when SQL evidence is truncated.
+            if (
+                grade == "FULL"
+                and sql_incomplete
+                and sql_context
+            ):
+                grade = "PARTIAL"
 
-        # Prevent FULL when SQL evidence is truncated.
-        if (
-            grade == "FULL"
-            and sql_incomplete
-            and sql_context
-        ):
-            grade = "PARTIAL"
+            # Prevent FULL when website/dataset evidence
+            # is truncated and no complete SQL evidence
+            # is available.
+            if (
+                grade == "FULL"
+                and (website_truncated or dataset_truncated)
+                and not sql_context
+            ):
+                grade = "PARTIAL"
 
-        # Prevent FULL when website/dataset evidence
-        # is truncated and no complete SQL evidence
-        # is available.
-        if (
-            grade == "FULL"
-            and (website_truncated or dataset_truncated)
-            and not sql_context
-        ):
-            grade = "PARTIAL"
+            # ==================================================
+            # 8. Store the complete validation result
+            # ==================================================
 
-        # ==================================================
-        # 8. Store the complete validation result
-        # ==================================================
+            self.last_validation_result = {
+                "question": question,
+                "sql_query": sql_query,
+                "question_intents": question_intents,
+                "llm_validation": validation_results,
+                "deterministic_validation": deterministic_validation,
+                "consolidated_rule_checks": consolidated_rule_checks,
+                "mandatory_rule_compliance": mandatory_rule_compliance,
+                "context_grade": grade,
+                "sql_context_truncated": sql_incomplete,
+                "context_optimisation": optimisation_trace,
+            }
 
-        self.last_validation_result = {
-            "question": question,
-            "sql_query": sql_query,
-            "question_intents": question_intents,
-            "llm_validation": validation_results,
-            "deterministic_validation": deterministic_validation,
-            "consolidated_rule_checks": consolidated_rule_checks,
-            "mandatory_rule_compliance": mandatory_rule_compliance,
-            "context_grade": grade,
-            "sql_context_truncated": sql_incomplete,
-        }
-
-        logger.debug(
-            "\n=== FINAL CONSOLIDATED VALIDATION ===\n%s",
-            json.dumps(
-                self.last_validation_result,
-                indent=2,
-                ensure_ascii=False,
-                default=str
+            logger.debug(
+                "\n=== FINAL CONSOLIDATED VALIDATION ===\n%s",
+                json.dumps(
+                    self.last_validation_result,
+                    indent=2,
+                    ensure_ascii=False,
+                    default=str
+                )
             )
-        )
 
-        logger.info(
-            "Final reflection grade: %s",
-            grade
-        )
+            logger.info(
+                "Final reflection grade: %s",
+                grade
+            )
 
-        return grade
+            return grade
+        except Exception as exc:
+            evidence_snapshot["failure_reason"] = type(exc).__name__
+            self.last_validation_result["context_grade"] = "NONE"
+            raise
+        finally:
+            self.last_validation_result.setdefault("context_grade", "NONE")
+            self.last_validation_result.update(evidence_snapshot)
+            self.last_validation_result["reflection_seconds"] = perf_counter() - started
 
     def rewrite_question(
         self,

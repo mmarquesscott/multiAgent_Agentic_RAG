@@ -1,5 +1,6 @@
 
 import json
+import ast
 from typing import Any, Dict, List, Optional
 
 import sqlglot
@@ -28,6 +29,7 @@ class SQLSemanticValidator:
         "required_filter",
         "exclude_null",
         "exclude_blank",
+        "specialty_assignment_scope",
     }
 
     def __init__(self, dialect: str = "sqlite"):
@@ -95,7 +97,7 @@ class SQLSemanticValidator:
     # RULE EXTRACTION
     # -------------------------------------------------
 
-    def extract_validation_rules(self, semantic_context) -> List[Dict[str, Any]]:
+    def extract_validation_rules(self, semantic_context, question_intents=None) -> List[Dict[str, Any]]:
         """Normalise flat and grouped rules without modifying source context."""
         if isinstance(semantic_context, str):
             semantic_context = json.loads(semantic_context)
@@ -152,6 +154,17 @@ class SQLSemanticValidator:
             for column in table.get("columns", []):
                 collect(column.get("validation_rules", []), "column", table=name,
                         column=column.get("name"))
+        if (str(semantic_context.get("database", "")).casefold().removesuffix("_rag") == "cpms"
+                and ("specialty_assignment_context" in semantic_context
+                     or (isinstance(question_intents, dict)
+                         and "specialty_assignment_context" in question_intents))):
+            rules = [r for r in rules if r["rule_id"] != "RECRUITMENT_SPECIALTY_001"]
+            rules.append({"rule_id": "CPMS_SPECIALTY_SCOPE_001",
+                          "description": "Enforce the requested specialty assignment scope independently of clinical specialty and metric grain.",
+                          "validation_type": "specialty_assignment_scope",
+                          "table": "StudySpecialty", "column": "IsManagingSpecialty",
+                          "mandatory": True, "rule_scope": "database",
+                          "assignment_context": semantic_context.get("specialty_assignment_context")})
         return rules
 
     # -------------------------------------------------
@@ -199,6 +212,21 @@ class SQLSemanticValidator:
                 return True
             if intent in candidates:
                 return None
+            if isinstance(question_intents, dict):
+                scope = question_intents.get("aggregation_grain_context")
+                allowed = {"activity_record_count", "unique_study_count_with_activity",
+                           "unique_site_count_with_activity"}
+                if isinstance(scope, dict) and scope.get("resolved") is True:
+                    requested = names(scope.get("requested_grains"))
+                    excluded = names(scope.get("excluded_grains"))
+                    if (requested and excluded is not None
+                            and requested | excluded == allowed
+                            and not requested & excluded
+                            and requested == confirmed & allowed
+                            and not excluded & (confirmed | candidates | ambiguous | conflicting)
+                            and not requested & (negated | ambiguous | conflicting)):
+                        if intent in excluded:
+                            return False
             return False if complete else None
 
         def any_state(values):
@@ -210,6 +238,15 @@ class SQLSemanticValidator:
                 return True
             return None if None in states else False
 
+        def all_state(values):
+            values = names(values)
+            if not values:
+                return None
+            states = [state(value) for value in values]
+            if False in states:
+                return False
+            return None if None in states else True
+
         checks = []
         applies_to = rule.get("applies_to", [])
         if applies_to:
@@ -217,12 +254,14 @@ class SQLSemanticValidator:
         conditions = rule.get("applies_when")
         if conditions is not None:
             if not isinstance(conditions, dict) or not conditions or (
-                set(conditions) - {"intent", "any_intent"}):
+                set(conditions) - {"intent", "any_intent", "all_intents"}):
                 return None
             if "intent" in conditions:
                 checks.append(state(conditions["intent"]))
             if "any_intent" in conditions:
                 checks.append(any_state(conditions["any_intent"]))
+            if "all_intents" in conditions:
+                checks.append(all_state(conditions["all_intents"]))
         if False in checks:
             return False
         return None if None in checks else True
@@ -559,6 +598,23 @@ class SQLSemanticValidator:
             if "[RESULT TRUNCATED" in result.upper():
                 continue
 
+            # Explicit invalid execution metadata must never confirm a count.
+            # Legacy records may omit these two fields.
+            if execution.get("result_truncated", False) is not False:
+                continue
+            if execution.get("execution_error"):
+                continue
+            # SQLDatabase returns a string representation of a list of rows.
+            # Accept exactly one row, one non-negative integer; reject bools.
+            try:
+                rows = ast.literal_eval(result) if len(result) <= 4096 else None
+            except (ValueError, SyntaxError, TypeError, RecursionError):
+                continue
+            if not (isinstance(rows, list) and len(rows) == 1
+                    and isinstance(rows[0], (tuple, list)) and len(rows[0]) == 1
+                    and type(rows[0][0]) is int and rows[0][0] >= 0):
+                continue
+
             return self.create_result(
                 rule,
                 "PASS",
@@ -578,12 +634,12 @@ class SQLSemanticValidator:
                 "be verified."
             )
 
-        return self.create_result(
+        return dict(self.create_result(
             rule,
             "FAIL",
             "No corresponding count query was found "
             "in the supplied SQL execution history."
-        )
+        ), failure_type="missing_count_evidence")
 
     # -------------------------------------------------
     # INDIVIDUAL RULE VALIDATION
@@ -760,6 +816,132 @@ class SQLSemanticValidator:
                 return result("FAIL", "Untrimmed comparison does not exclude space-only values.")
         return result("UNKNOWN", "Missing-value exclusion could not be established deterministically.")
 
+    def validate_specialty_assignment_scope(self, query, rule, question_intents):
+        """Conservative structural check, not a proof of SQL equivalence."""
+        def result(status, evidence, uncertainty_type=None):
+            if status == "UNKNOWN" and uncertainty_type is None:
+                uncertainty_type = "unsupported_sql_structure"
+            allowed = (status == "UNKNOWN" and
+                       uncertainty_type == "unsupported_sql_structure")
+            check = self.create_result(rule, status, evidence,
+                validation_method="llm_required" if allowed else "deterministic")
+            check.update(uncertainty_type=uncertainty_type,
+                         llm_required=allowed, llm_resolution_allowed=allowed)
+            return check
+
+        scope = rule.get("assignment_context")
+        if scope is None:
+            return result("UNKNOWN", "Selected specialty assignment scope metadata is missing or null.", "missing_semantic_context")
+        if not isinstance(scope, dict) or type(scope.get("resolved")) is not bool:
+            return result("UNKNOWN", "Invalid assignment scope metadata.", "invalid_semantic_context")
+        if scope.get("resolved") is not True:
+            return result("UNKNOWN", "Specialty assignment scope is unresolved.", "unresolved_question_intent")
+        name = scope.get("scope")
+        if name not in ("unrestricted", "managing_only", "non_managing_only"):
+            return result("UNKNOWN", "Unsupported assignment scope.", "invalid_semantic_context")
+        value = {"managing_only": 1, "non_managing_only": 0}.get(name)
+        expected = None if value is None else {"table": "StudySpecialty", "column": "IsManagingSpecialty", "operator": "=", "value": value}
+        if (scope.get("required_filter") != expected or
+                scope.get("prohibit_assignment_filter") is not (name == "unrestricted")):
+            return result("UNKNOWN", "Inconsistent assignment scope metadata.", "invalid_semantic_context")
+        if isinstance(question_intents, dict) and "specialty_assignment_context" in question_intents:
+            other = question_intents["specialty_assignment_context"]
+            if not isinstance(other, dict) or any(other.get(k) != scope.get(k) for k in
+                    ("scope", "resolved", "required_filter", "prohibit_assignment_filter")):
+                return result("UNKNOWN", "Intent and selected assignment scopes disagree.", "conflicting_semantic_context")
+        if query is None:
+            return result("UNKNOWN", "SQL could not be parsed.", "sql_parse_failure")
+
+        def source(q):
+            f = q.args.get("from_") or q.args.get("from")
+            return f.this if f is not None else None
+        def unwrap(n):
+            while isinstance(n, exp.Paren):
+                n = n.this
+            return n
+        def terms(n):
+            n = unwrap(n)
+            if isinstance(n, exp.And):
+                return terms(n.this) + terms(n.expression)
+            return [] if n is None else [n]
+        def where(q):
+            w = q.args.get("where")
+            return terms(w.this if w is not None else None)
+        def col(n, t, field, qualified=False):
+            return (isinstance(n, exp.Column) and n.name.casefold() == field.casefold()
+                    and (n.table.casefold() == t.alias_or_name.casefold() if n.table else not qualified))
+        def flag(n):
+            return isinstance(n, exp.Column) and n.name.casefold() == "ismanagingspecialty"
+        def flags(n):
+            return [c for c in n.find_all(exp.Column) if flag(c)]
+        def complex_source(q):
+            return any(q.args.get(k) for k in ("joins", "having", "qualify", "with", "with_"))
+
+        outer = source(query)
+        if not isinstance(outer, exp.Table) or complex_source(query) or query.find(exp.CTE):
+            return result("UNKNOWN", "Complex source or join requires contextual verification.")
+        outer_terms = where(query)
+        target = outer
+        relevant = outer_terms
+        selects = list(query.find_all(exp.Select))
+        if outer.name.casefold() == "studyspecialty":
+            if len(selects) != 1:
+                return result("UNKNOWN", "Multiple query scopes require review.")
+        else:
+            if outer.name.casefold() not in ("studyparticipantactivity", "study"):
+                return result("UNKNOWN", "Unsupported outer source for specialty association.")
+            candidates = []
+            for t in outer_terms:
+                if not isinstance(t, exp.Exists) or not isinstance(t.this, exp.Select):
+                    continue
+                inner = source(t.this)
+                if (not isinstance(inner, exp.Table) or inner.name.casefold() != "studyspecialty"
+                        or inner.alias_or_name.casefold() == outer.alias_or_name.casefold()
+                        or complex_source(t.this) or any(t.this.args.get(k) for k in ("group", "limit", "offset"))
+                        or any(e.find(exp.AggFunc) for e in t.this.expressions)):
+                    continue
+                it = where(t.this)
+                key = "Id" if outer.name.casefold() == "study" else "StudyId"
+                if any(isinstance(x, exp.EQ) and any(col(a, inner, "StudyId", True) and col(b, outer, key, True)
+                       for a,b in ((x.this,x.expression),(x.expression,x.this))) for x in it):
+                    candidates.append((inner, it))
+            if len(candidates) != 1 or len(selects) != 2:
+                return result("UNKNOWN", "A unique positive correlated specialty EXISTS could not be verified.")
+            target, relevant = candidates[0]
+        # Reject alternative or nested predicate structures rather than infer equivalence.
+        if any(t.find(exp.Or) or t.find(exp.Select) for t in relevant):
+            return result("UNKNOWN", "Alternative or nested specialty predicates require review.")
+        found = []
+        recognised = []
+        for t in relevant:
+            refs = flags(t)
+            if not refs:
+                continue
+            if not isinstance(t, exp.EQ) or len(refs) != 1:
+                return result("UNKNOWN", "Non-simple assignment predicate requires review.")
+            for a,b in ((t.this,t.expression),(t.expression,t.this)):
+                if (col(a,target,"IsManagingSpecialty",target is not outer)
+                        and isinstance(b,exp.Literal) and not b.is_string and b.this in ("0","1")):
+                    found.append(int(b.this)); recognised.append(a); break
+            else:
+                return result("UNKNOWN", "Assignment predicate or qualifier cannot be verified.")
+        # Only bare projections/group/order references are harmless for this filter check.
+        for c in flags(query):
+            if any(c is x for x in recognised):
+                continue
+            parent = c.parent
+            if isinstance(parent, exp.Alias):
+                parent = parent.parent
+            if isinstance(parent, (exp.Select, exp.Group, exp.Ordered)) and col(c,target,"IsManagingSpecialty",target is not outer):
+                continue
+            return result("UNKNOWN", "Assignment reference outside the supported filter scope requires review.")
+        if len(set(found)) > 1:
+            return result("UNKNOWN", "Conflicting assignment predicates require review.")
+        if name == "unrestricted":
+            return result("FAIL" if found else "PASS", "Unrequested assignment equality restricts results." if found else "No assignment restriction in the supported SQL shape.")
+        return result("PASS" if found and found[0] == value else "FAIL",
+                      f"Required assignment equality is IsManagingSpecialty = {value}; observed {found}.")
+
     def validate_rule(
         self,
         parsed_query,
@@ -767,6 +949,9 @@ class SQLSemanticValidator:
         question_intents: Any,
         execution_history: Optional[List[Dict]] = None
     ) -> Dict[str, Any]:
+
+        if rule.get("validation_type") == "specialty_assignment_scope":
+            return self.validate_specialty_assignment_scope(parsed_query, rule, question_intents)
 
         applicability = self.is_applicable(
             rule,
@@ -906,7 +1091,7 @@ class SQLSemanticValidator:
         parsed_query = self.parse_sql(sql_query)
 
         rules = self.extract_validation_rules(
-            semantic_context
+            semantic_context, question_intents=question_intents
         )
 
         results = []

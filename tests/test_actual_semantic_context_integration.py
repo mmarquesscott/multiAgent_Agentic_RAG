@@ -42,7 +42,7 @@ def run_tests():
             require('metrics',metrics,meta['selected_metrics']); require('groups',groups,meta['candidate_rule_groups'])
             for k,v in intents.items():require(k,v,ic.get(k,[]))
             if id in ('CP02','CP03') and 'managing_specialty' in ic.get('confirmed_intents',[]):r['gaps'].append('Unsafe confirmed managing specialty')
-            if id=='CP01' and not any(j['metric']=='participant_recruitment_count' and j['applicability']=='applicable' for j in meta['candidate_join_requirements']):r['gaps'].append('Expected applicable recruitment join')
+            if id=='CP01' and not any(j.get('association_id')=='ACTIVITY_SPECIALTY' for j in ctx.get('logical_associations', [])):r['gaps'].append('Expected independent activity-specialty association')
             if meta['rule_context_complete'] is not False:r['gaps'].append('Unexpected complete context')
             r.update(intent_context=ic,selected_columns=cols,selection_metadata=meta,selected_rule_ids=sorted(rule_ids(ctx)),baseline_characters=len(before),intent_characters=len(after),character_change=len(after)-len(before),selected_context=ctx)
         except Exception as e:r['gaps'].append(f'{type(e).__name__}: {e}')

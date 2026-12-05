@@ -39,7 +39,13 @@ def run_tests():
         check('S03 negated concept retained',lambda: 'IsManagingSpecialty' in cols(r,'StudySpecialty'))
         r=get(c,'Total recruitment for Cancer MS','CPMS','Total recruitment for Cancer Managing Specialty')
         check('S04 ambiguous concept retained',lambda: 'IsManagingSpecialty' in cols(r,'StudySpecialty'))
-        check('S05 alternative specialty intent supports join',lambda: joins(r)[0]['applicability']=='applicable')
+        check(
+            'S05 ambiguous specialty retains candidate join',
+            lambda: (
+                bool(joins(r))
+                and joins(r)[0]['applicability'] == 'unknown'
+            )
+        )
         r=get(c,'How many approved activity records?','CPMS')
         check('S06 approved metric',lambda: 'approved_participant_activity_records' in meta(r)['selected_metrics'])
         r=get(c,'How many studies outside the NIHR Portfolio?','CPMS')

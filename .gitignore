@@ -214,3 +214,18 @@ desktop.ini
 # Original project proposals containing personal information
 /article/MarleneScottProposal.pdf
 /article/ProjectProposal.pdf
+# ============================================================
+# Historical implementation snapshots
+# ============================================================
+/src/**/*_before_*.py
+/src/**/*_pre_*.py
+/src/**/*_backup_*.py
+/src/**/OLD_*.py
+/scripts/*_before_*.py
+# Superseded SQL validator implementations
+/src/utils/sql_semantic_validator_scope_v1.py
+/src/utils/sql_semantic_validator_scope_v2.py
+# Superseded regression test copies
+/tests/*_before_*.py
+/tests/*_pre_*.py
+/tests/test_sql_semantic_validator_fixed.py
