@@ -6,76 +6,12 @@
       "table": "studyBPoR",
       "description": "Registered study records from contributing sources; supports study discovery and analysis of recorded study attributes, not participant-level activity or live recruitment verification.",
       "grain": "One row per registered study record, uniquely identified by idtrial. Both idtrial and trialIdentifyingNumber have unique database indexes.",
-      "query_rules": [
-        "The primary key of studyBPoR is idtrial.",
-        "trialIdentifyingNumber is a unique, non-null external registry identifier.",
-        "Each row represents one registered study record.",
-        "COUNT(*) is valid when counting study records directly from studyBPoR.",
-        "The idtrial column has a unique database index.",
-        "The trialIdentifyingNumber column has a unique database index.",
-        "Both identifiers have been validated as unique and non-null in the current dataset.",
-        "Distinguish a study investigating a concept from a record merely mentioning it. Treat keyword matches as candidates, not verified semantic matches.",
-        "For clinical discovery, use condition and category with title or summary evidence when needed; distinguish positive classifications, negation, background, eligibility and prevention. Do not globally exclude a record solely because a negated mention occurs alongside positive evidence.",
-        "For categorical filters use validated stored values and exact normalized comparisons where appropriate; do not match Recruiting by substring because Not Recruiting also matches.",
-        "Distinguish missing, blank, placeholder, unknown and not applicable values from negative or zero values; do not invent missing facts.",
-        "For individual study lists retain registry identifier, title and evidence supporting the requested filters; use deterministic ordering by idtrial and bounded pages. Reduce page size before removing verification evidence.",
-        "Count matching records with the same validated filters as the list; do not apply page limits before aggregation. A candidate count is not a verified semantic count.",
-        "Do not infer actual recruitment, current eligibility, study outcomes or historical status from planned or snapshot fields.",
-        "Use the date field corresponding to the requested event; distinguish registry update from UKCTG update. Validate date representation and report missing or invalid dates separately when relevant.",
-        "Do not assume example_values are exhaustive or that similarly named fields are interchangeable. Where definitions or encodings are unverified, inspect values or disclose uncertainty.",
-        "Preserve user scope; do not add recruiting, geography, source or study type filters unless requested or explicitly required by a validated definition."
-      ],
-      "validation_rules": [
-          {
-              "rule_id": "BPOR_001",
-              "description": "Retain the external registry identifier.",
-              "mandatory": true,
-              "applies_to": ["record_list"],
-              "validation_type": "required_column",
-              "column": "trialIdentifyingNumber"
-          },
-          {
-              "rule_id": "BPOR_002",
-              "description": "Use deterministic ordering.",
-              "mandatory": true,
-              "applies_to": ["paginated_record_list"],
-              "validation_type": "required_order_by",
-              "column": "idtrial"
-          },
-          {
-              "rule_id": "BPOR_003",
-              "description": "Limit individual record retrieval.",
-              "mandatory": true,
-              "applies_to": ["record_list"],
-              "validation_type": "required_limit",
-              "maximum": 50
-          },
-          {
-              "rule_id": "BPOR_004",
-              "description": "Distinguish textual candidates from verified clinical matches.",
-              "mandatory": true,
-              "applies_to": ["clinical_discovery"],
-              "validation_type": "semantic",
-              "evidence_columns": [
-                  "condition",
-                  "category",
-                  "publicTitle",
-                  "scientificTitle"
-              ]
-          },
-          {
-              "rule_id": "BPOR_005",
-              "description": "Retrieve the candidate count when a total is required.",
-              "mandatory": true,
-              "applies_to": ["record_list_with_total"],
-              "validation_type": "count_query"
-          }
-      ],
       "primary_key": [],
       "foreign_keys": [],
       "columns": [
         {
           "name": "idtrial",
+          "data_type": "BIGINT",
           "description": "Internal study-record identifier.",
           "semantic_aliases": [
             "study ID",
@@ -92,6 +28,7 @@
         },
         {
           "name": "trialIdentifyingNumber",
+          "data_type": "TEXT",
           "description": "External registry identifier.",
           "example_values": [
             "ISRCTN33951209",
@@ -349,57 +286,82 @@
           "name": "category",
           "data_type": "TEXT",
           "description": "Recorded broad clinical or health-topic classification.",
+          "value_mappings": {
+            "oncology": [
+              "cancer"
+            ],
+            "cardiovascular category": [
+              "heart and circulation"
+            ],
+            "respiratory category": [
+              "chest and breathing issues"
+            ]
+          },
+          "mapping_scope": "Proposed reporting-category mappings only; not clinical equivalence.",
           "allowed_values": [
-              "cancer",
-              "neurodegeneration",
-              "heart and circulation",
-              "mental health and wellbeing",
-              "chest and breathing issues",
-              "muscles and bones",
-              "infection and parasites",
-              "diabetes",
-              "healthy volunteers",
-              "surgery and anaesthetics",
-              "healthy lifestyle",
-              "reproduction, pregnancy and infants",
-              "digestive system",
-              "brain and nervous system",
-              "blood and immune system",
-              "eye health and vision",
-              "kidney and bladder",
-              "skin and cosmetic health",
-              "genetics",
-              "covid-19",
-              "injuries and emergencies",
-              "children and development",
-              "healthcare and research",
-              "dementia",
-              "liver, pancreas and gall bladder",
-              "hormones and metabolism",
-              "dentistry and oral health",
-              "ear, nose and throat",
-              "women's health",
-              "pain management",
-              "elderly care",
-              "testing drug safety",
-              "men's health",
-              "carers"
-            ],
-            "invalid_values": [
-                "CATEGORISER_BLANK",
-                ""
-            ],
-            "case_sensitive": false,
-            "normalisation_expression": "LOWER(TRIM(category))",
-            "example_values": [
-              "Cancer",
-              "Heart and Circulation",
-              "Healthy Lifestyle",
-              "Muscles and Bones",
-              "Mental Health and Wellbeing"
-            ],
+            "cancer",
+            "neurodegeneration",
+            "heart and circulation",
+            "mental health and wellbeing",
+            "chest and breathing issues",
+            "muscles and bones",
+            "infection and parasites",
+            "diabetes",
+            "healthy volunteers",
+            "surgery and anaesthetics",
+            "healthy lifestyle",
+            "reproduction, pregnancy and infants",
+            "digestive system",
+            "brain and nervous system",
+            "blood and immune system",
+            "eye health and vision",
+            "kidney and bladder",
+            "skin and cosmetic health",
+            "genetics",
+            "covid-19",
+            "injuries and emergencies",
+            "children and development",
+            "healthcare and research",
+            "dementia",
+            "liver, pancreas and gall bladder",
+            "hormones and metabolism",
+            "dentistry and oral health",
+            "ear, nose and throat",
+            "women's health",
+            "pain management",
+            "elderly care",
+            "testing drug safety",
+            "men's health",
+            "carers"
+          ],
+          "invalid_values": [
+            "CATEGORISER_BLANK",
+            ""
+          ],
+          "case_sensitive": false,
+          "normalisation_expression": "LOWER(TRIM(category))",
+          "example_values": [
+            "Cancer",
+            "Heart and Circulation",
+            "Healthy Lifestyle",
+            "Muscles and Bones",
+            "Mental Health and Wellbeing"
+          ],
           "query_guidance": [
-            "Inspect stored categories before filtering; broad categories are not exact disease diagnoses. Use condition and titles for specific disease relevance; do not assume categories are exhaustive or mutually exclusive without validation."
+            "Use LOWER(TRIM(category)) for categorical comparisons.",
+            "Use allowed_values to identify valid recorded clinical categories.",
+            "Exclude invalid, NULL and blank category values when ranking or comparing valid clinical categories.",
+            "Do not automatically exclude invalid categories from overall study counts.",
+            "Distinguish percentages calculated across all study records from percentages calculated across records with valid clinical categories.",
+            "State the denominator used when calculating percentages.",
+            "Include invalid or missing categories when evaluating category completeness or data quality.",
+            "Broad clinical categories are not equivalent to specific clinical diagnoses.",
+            "Use condition, publicTitle and scientificTitle to establish specific disease relevance.",
+            "Do not assume that category-condition relationships establish synonymy or clinical equivalence.",
+            "Use professional-to-public category mappings only within their documented reporting scope.",
+            "Do not replace a specific clinical condition with a broader clinical category.",
+            "Preserve the specific clinical condition requested by the user.",
+            "Distinguish candidate study retrieval from verified clinical relevance."
           ],
           "semantic_aliases": [
             "disease category",
@@ -561,24 +523,153 @@
           "primary_key_position": 0
         },
         {
-          "name": "targetSampleSize",
-          "data_type": "TEXT",
-          "description": "Planned sample-size text, potentially containing ranges and separate UK and overall targets.",
-          "example_values": [
-            "30-60 participants",
-            "Planned Sample Size: 50; UK Sample Size: 50",
-            "1040",
-            "Planned Sample Size: 600; UK Sample Size: 600",
-            "Not provided at time of registration"
+          "name": "plannedSampleSize",
+          "data_type": "INTEGER",
+          "description": "Exact overall recorded numeric sample-size value extracted from targetSampleSize. Planned versus actual enrolment semantics of unlabelled source values remain unverified.",
+          "semantic_aliases": [
+            "overall sample size",
+            "planned sample size",
+            "recruitment target",
+            "planned recruitment",
+            "overall recruitment target"
           ],
           "query_guidance": [
-            "Not actual recruitment. Parse only validated formats; distinguish UK from overall target and ranges from single values; report unparseable records instead of silently casting text to zero."
+            "Use for overall numeric sample-size calculations.",
+            "Exclude non-positive values from totals and averages.",
+            "NULL does not represent zero recruitment.",
+            "Do not interpret as actual recruitment.",
+            "Do not substitute for ukSampleSize.",
+            "Consider recruitment unit compatibility.",
+            "Report the number of contributing study records."
+          ],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "ukSampleSize",
+          "data_type": "INTEGER",
+          "description": "Exact UK-specific recruitment target explicitly extracted from targetSampleSize.",
+          "semantic_aliases": [
+            "UK sample size",
+            "UK recruitment target",
+            "UK planned recruitment",
+            "United Kingdom recruitment target"
+          ],
+          "query_guidance": [
+            "Use for UK-specific recruitment target calculations.",
+            "Do not substitute plannedSampleSize for missing UK targets.",
+            "Exclude non-positive values from totals and averages.",
+            "NULL represents unavailable or unextractable information.",
+            "Do not interpret as actual UK recruitment.",
+            "Consider recruitment unit compatibility.",
+            "Report the number of contributing study records."
+          ],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "sampleSizeUnit",
+          "data_type": "TEXT",
+          "description": "Recruitment unit identified during sample-size preprocessing.",
+          "allowed_values": [
+            "unspecified",
+            "patients",
+            "participants",
+            "volunteers",
+            "schools",
+            "practices",
+            "sites",
+            "centres",
+            "hospitals",
+            "restaurants"
           ],
           "semantic_aliases": [
-            "target sample size",
-            "planned recruitment",
-            "planned sample size",
-            "recruitment target"
+            "recruitment unit",
+            "sample size unit",
+            "sampling unit",
+            "unit of recruitment"
+          ],
+          "query_guidance": [
+            "Do not aggregate incompatible recruitment units.",
+            "Distinguish individual-based from institutional recruitment units.",
+            "Unspecified does not necessarily represent individual participants.",
+            "Filter or group by recruitment unit when aggregating sample sizes."
+          ],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "sampleSizeQualifier",
+          "data_type": "TEXT",
+          "description": "Qualifier assigned during deterministic sample-size preprocessing to describe the nature, precision and interpretation of the original targetSampleSize representation.",
+          "allowed_values": [
+            "missing",
+            "exact",
+            "other",
+            "per_group",
+            "range",
+            "maximum",
+            "approximate",
+            "minimum",
+            "exclusive_minimum"
+          ],
+          "value_definitions": {
+            "missing": "Sample-size information is missing or explicitly unavailable.",
+            "exact": "The original representation contains an exact numerical sample-size value.",
+            "other": "The original representation could not be reliably classified into a supported sample-size qualifier.",
+            "per_group": "The sample size is specified per group or study arm rather than as an exact overall total.",
+            "range": "The sample size is expressed as an interval between lower and upper values.",
+            "maximum": "The sample size is expressed as an upper boundary.",
+            "approximate": "The sample size is expressed as an approximate or estimated value.",
+            "minimum": "The sample size is expressed as an inclusive lower boundary.",
+            "exclusive_minimum": "The sample size is expressed as an exclusive lower boundary."
+          },
+          "semantic_aliases": [
+            "sample size qualifier",
+            "sample size precision",
+            "recruitment target qualifier",
+            "sample size representation",
+            "recruitment target precision"
+          ],
+          "query_guidance": [
+            "Use exact numeric sample-size attributes for numerical filtering and aggregation.",
+            "An exact qualifier does not guarantee that both plannedSampleSize and ukSampleSize are populated.",
+            "Do not interpret approximate, ranged or bounded targets as exact numerical targets.",
+            "Do not interpret per-group sample sizes as overall recruitment targets.",
+            "Do not infer an overall sample size from the number of study arms.",
+            "Do not interpret missing or unclassified values as zero.",
+            "Use targetSampleSize to retrieve the original representation when non-exact information is requested.",
+            "Use sampleSizeParseStatus to distinguish missing source information from extraction limitations.",
+            "Consider sampleSizeUnit when aggregating numeric sample sizes."
+          ],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "sampleSizeParseStatus",
+          "data_type": "TEXT",
+          "description": "Outcome of deterministic preprocessing of the original targetSampleSize attribute.",
+          "allowed_values": [
+            "missing",
+            "parsed_exact",
+            "parsed_structured",
+            "parsed_partial",
+            "ambiguous",
+            "not_provided",
+            "non_exact_target",
+            "invalid"
+          ],
+          "semantic_aliases": [
+            "sample size parsing status",
+            "sample size extraction status",
+            "preprocessing outcome",
+            "extraction quality"
+          ],
+          "query_guidance": [
+            "Use for analysing preprocessing outcomes and extraction coverage.",
+            "Distinguish missing source information from unsuccessful extraction.",
+            "Do not automatically exclude partially parsed records when the required numeric attribute is available and valid.",
+            "Do not interpret extraction coverage as independently verified extraction accuracy."
           ],
           "nullable": true,
           "primary_key_position": 0
@@ -644,9 +735,15 @@
             "Validate date format before SQLite DATE comparisons; distinguish missing or invalid values and use explicit evaluation reference dates when applicable."
           ],
           "semantic_aliases": [
-            "study start date",
-            "trial start date"
-          ],
+                "study start date",
+                "trial start date",
+                "study start dates",
+                "trial start dates",
+                "recorded start date",
+                "recorded start dates",
+                "study commencement date",
+                "trial commencement date"
+            ],
           "nullable": true,
           "primary_key_position": 0
         },
@@ -682,6 +779,36 @@
             "Stopped",
             "Completed"
           ],
+          "allowed_values": [
+            "completed",
+            "not recruiting",
+            "recruiting",
+            "stopped"
+          ],
+          "case_sensitive": false,
+          "normalisation_expression": "LOWER(TRIM(status))",
+          "value_mappings": {
+            "open to recruitment": [
+              "recruiting"
+            ],
+            "currently recruiting": [
+              "recruiting"
+            ],
+            "accepting participants": [
+              "recruiting"
+            ],
+            "not currently recruiting": [
+              "not recruiting",
+              "completed",
+              "stopped"
+            ],
+            "completed studies": [
+              "completed"
+            ],
+            "stopped studies": [
+              "stopped"
+            ]
+          },
           "query_guidance": [
             "Use exact normalized status matching, e.g. LOWER(TRIM(status)) = 'recruiting'; never LIKE '%recruiting%'. Do not infer live or historical status from a snapshot."
           ],
@@ -695,6 +822,33 @@
             "not recruiting",
             "completed studies",
             "stopped studies"
+          ],
+          "nullable": true,
+          "primary_key_position": 0
+        },
+        {
+          "name": "targetSampleSize",
+          "data_type": "TEXT",
+          "description": "Original textual sample-size information preserved from the source database. May contain overall and UK-specific targets, ranges, approximate values, recruitment units and missing-information statements.",
+          "semantic_aliases": [
+            "original sample size",
+            "raw sample size",
+            "original recruitment target",
+            "sample size description"
+          ],
+          "query_guidance": [
+            "Preserve the original textual representation for traceability and verification.",
+            "NULL represents missing information, not zero recruitment.",
+            "Do not perform numerical comparisons or aggregations directly on targetSampleSize.",
+            "Use plannedSampleSize for overall numeric sample-size calculations.",
+            "Use ukSampleSize for UK-specific recruitment target calculations.",
+            "Exclude non-positive derived numeric values when calculating totals and averages.",
+            "Do not interpret recorded sample-size information as actual recruitment.",
+            "Report the number of contributing study records when presenting aggregated sample sizes.",
+            "Missing sample-size information does not establish that a study has no recruitment target.",
+            "Consider sampleSizeUnit when aggregating numerical values.",
+            "Use sampleSizeQualifier to interpret the precision of the original representation.",
+            "Use sampleSizeParseStatus to investigate extraction outcomes."
           ],
           "nullable": true,
           "primary_key_position": 0
@@ -888,21 +1042,134 @@
         {
           "name": "phase",
           "data_type": "TEXT",
-          "description": "Recorded clinical trial phase label.",
+          "description": "Recorded clinical trial phase classification. Source systems use different representations, including Roman numerals, Arabic numerals, combined phases and source-specific formatting.",
           "example_values": [
             "Not Specified",
             "Phase II",
             "Phase I/II",
             "Not Applicable",
-            "Phase IV"
+            "Phase IV",
+            "Phase 3",
+            "PHASE3, "
           ],
-          "query_guidance": [
-            "Inspect distinct values; distinguish combined phases from single phases and Not Applicable from unknown."
+          "allowed_values": [
+            "early phase 1",
+            "early_phase1,",
+            "na,",
+            "not applicable",
+            "not specified",
+            "phase 0",
+            "phase 1",
+            "phase 1/phase 2",
+            "phase 2",
+            "phase 2/phase 3",
+            "phase 3",
+            "phase 4",
+            "phase i",
+            "phase i/ii",
+            "phase ii",
+            "phase ii/iii",
+            "phase iii",
+            "phase iii/iv",
+            "phase iv",
+            "phase1,",
+            "phase1, phase2,",
+            "phase2,",
+            "phase2, phase3,",
+            "phase3,",
+            "phase4,"
           ],
+          "case_sensitive": false,
+          "normalisation_expression": "LOWER(TRIM(phase))",
+          "value_mappings": {
+            "exclusive phase 1": [
+              "phase 1",
+              "phase i",
+              "phase1,"
+            ],
+            "includes phase 1": [
+              "phase 1",
+              "phase i",
+              "phase1,",
+              "phase 1/phase 2",
+              "phase i/ii",
+              "phase1, phase2,"
+            ],
+            "exclusive phase 2": [
+              "phase 2",
+              "phase ii",
+              "phase2,"
+            ],
+            "includes phase 2": [
+              "phase 2",
+              "phase ii",
+              "phase2,",
+              "phase 1/phase 2",
+              "phase i/ii",
+              "phase1, phase2,",
+              "phase 2/phase 3",
+              "phase ii/iii",
+              "phase2, phase3,"
+            ],
+            "exclusive phase 3": [
+              "phase 3",
+              "phase iii",
+              "phase3,"
+            ],
+            "includes phase 3": [
+              "phase 3",
+              "phase iii",
+              "phase3,",
+              "phase 2/phase 3",
+              "phase ii/iii",
+              "phase2, phase3,",
+              "phase iii/iv"
+            ],
+            "exclusive phase 4": [
+              "phase 4",
+              "phase iv",
+              "phase4,"
+            ],
+            "includes phase 4": [
+              "phase 4",
+              "phase iv",
+              "phase4,",
+              "phase iii/iv"
+            ],
+            "early phase 1": [
+              "early phase 1",
+              "early_phase1,"
+            ],
+            "phase 0": [
+              "phase 0"
+            ],
+            "not applicable": [
+              "not applicable",
+              "na,"
+            ],
+            "not specified": [
+              "not specified"
+            ]
+          },
           "semantic_aliases": [
             "trial phase",
             "clinical phase",
-            "phase of trial"
+            "phase of trial",
+            "study phase",
+            "clinical trial phase"
+          ],
+          "query_guidance": [
+            "Use LOWER(TRIM(phase)) for categorical comparisons.",
+            "Use value_mappings to resolve Roman numerals, Arabic numerals and source-specific representations.",
+            "Distinguish exclusive single-phase studies from studies involving combined phases.",
+            "Include combined phases when the user explicitly requests studies involving a particular phase.",
+            "Exclude combined phases when the user requests exclusively single-phase studies.",
+            "Do not automatically include Early Phase 1 in Phase 1.",
+            "Distinguish Not Applicable, Not Specified, NULL and blank values.",
+            "Do not interpret missing phase information as Not Applicable.",
+            "Do not infer clinical phase from study design or study type.",
+            "Use exact normalised value matching rather than substring matching.",
+            "When phase inclusion is ambiguous, state the interpretation used."
           ],
           "nullable": true,
           "primary_key_position": 0
@@ -919,7 +1186,13 @@
             "Observational and Interventional"
           ],
           "query_guidance": [
-            "Use normalized stored labels; combined types require explicit inclusion policy; do not equate study type with design or phase."
+            "Use normalized stored labels; combined types require explicit inclusion policy; do not equate study type with design or phase.",
+            "Interpret exclusively observational as observational studies including patient registries but excluding combined observational and interventional studies.",
+            "Interpret includes observational as all study types containing an observational component.",
+            "Interpret exclusively interventional as the interventional classification only.",
+            "Interpret includes interventional as all study types containing an interventional component.",
+            "When the user explicitly requests an exact stored classification, do not expand it to related classifications.",
+            "When inclusion of combined study types is ambiguous, state the interpretation used."
           ],
           "semantic_aliases": [
             "study type",
@@ -928,7 +1201,30 @@
             "interventional study"
           ],
           "nullable": true,
-          "primary_key_position": 0
+          "primary_key_position": 0,
+          "normalisation_expression": "LOWER(TRIM(studyType))",
+          "value_mappings": {
+            "exclusively interventional": [
+              "interventional"
+            ],
+            "includes interventional": [
+              "interventional",
+              "observational and interventional"
+            ],
+            "exclusively observational": [
+              "observational",
+              "observational [patient registry]"
+            ],
+            "includes observational": [
+              "observational",
+              "observational [patient registry]",
+              "observational and interventional"
+            ],
+            "expanded access": [
+              "expanded access",
+              "expanded_access"
+            ]
+          }
         },
         {
           "name": "eudraCTNumber",
@@ -1096,5 +1392,751 @@
       ]
     }
   ],
-  "relationships": []
+  "relationships": [],
+  "business_rules": {
+    "sample_size": {
+      "description": "Business interpretation of recruitment sample-size information.",
+      "rules": [
+        {
+          "rule_id": "BPOR-BR-SS-01",
+          "name": "Overall sample size",
+          "rule": "plannedSampleSize represents the extracted overall recorded sample-size value for a study."
+        },
+        {
+          "rule_id": "BPOR-BR-SS-02",
+          "name": "UK sample size",
+          "rule": "ukSampleSize represents the explicitly recorded UK-specific recruitment target."
+        },
+        {
+          "rule_id": "BPOR-BR-SS-03",
+          "name": "Geographical scope",
+          "rule": "The overall sample size must not be interpreted as the UK sample size, even when the United Kingdom is listed as a country of recruitment."
+        },
+        {
+          "rule_id": "BPOR-BR-SS-04",
+          "name": "Missing information",
+          "rule": "A NULL sample-size value represents unavailable or unextractable information rather than zero recruitment."
+        },
+        {
+          "rule_id": "BPOR-BR-SS-05",
+          "name": "Recruitment units",
+          "rule": "Sample sizes may represent individuals or organisational units. Different recruitment units are not necessarily comparable.",
+          "unit_classification": {
+            "individual_based": [
+              "patients",
+              "participants",
+              "volunteers"
+            ],
+            "institutional": [
+              "schools",
+              "practices",
+              "sites",
+              "centres",
+              "hospitals",
+              "restaurants"
+            ],
+            "unspecified": "The recruitment unit has not been explicitly established."
+          }
+        },
+        {
+          "rule_id": "BPOR-BR-SS-06",
+          "name": "Unspecified recruitment units",
+          "rule": "An unspecified recruitment unit must not automatically be interpreted as an individual participant."
+        },
+        {
+          "rule_id": "BPOR-BR-SS-07",
+          "name": "Planned versus actual recruitment",
+          "rule": "Recorded sample-size targets must not be interpreted as actual recruitment achievements. The planned or actual enrolment semantics of unlabelled source values have not been independently verified."
+        },
+        {
+          "rule_id": "BPOR-BR-SS-08",
+          "name": "Non-exact sample sizes",
+          "rule": "Approximate values, ranges, minimum targets, maximum targets and per-group targets are not equivalent to exact overall recruitment targets."
+        },
+        {
+          "rule_id": "BPOR-BR-SS-09",
+          "name": "Original source representation",
+          "rule": "targetSampleSize preserves the original textual representation for traceability and verification."
+        },
+        {
+          "rule_id": "BPOR-BR-SS-10",
+          "name": "Extraction limitations",
+          "rule": "A missing derived numeric value does not necessarily indicate missing source information. The original value may contain information that could not be reliably converted."
+        },
+        {
+          "rule_id": "BPOR-BR-SS-11",
+          "name": "Source-specific completeness",
+          "rule": "Sample-size availability varies between source systems. Missing values must not be interpreted as evidence that a study has no recruitment target."
+        }
+      ]
+    },
+    "recruitment_status": {
+      "description": "Recruitment status",
+      "rules": [
+        {
+          "rule_id": "BPOR-BR-RS-01",
+          "name": "Recruitment status",
+          "rule": "Status describes the dataset snapshot, not live or historical recruitment."
+        }
+      ]
+    },
+    "study_type": {
+      "description": "Study type",
+      "rules": [
+        {
+          "rule_id": "BPOR-BR-ST-01",
+          "name": "Study type",
+          "rule": "Study type is distinct from study design and phase; combined types require an explicit inclusion policy."
+        }
+      ]
+    },
+    "clinical_phase": {
+      "description": "Clinical phase",
+      "rules": [
+        {
+          "rule_id": "BPOR-BR-PH-01",
+          "name": "Clinical phase",
+          "rule": "Combined phases differ from exclusive single phases."
+        }
+      ]
+    },
+    "participant_eligibility": {
+      "description": "Participant eligibility",
+      "rules": [
+        {
+          "rule_id": "BPOR-BR-EL-01",
+          "name": "Participant eligibility",
+          "rule": "Recorded sex and age restrictions are not proof of individual eligibility."
+        }
+      ]
+    },
+    "clinical_classification": {
+      "description": "Clinical classification",
+      "rules": [
+        {
+          "rule_id": "BPOR-BR-CL-01",
+          "name": "Clinical classification",
+          "rule": "Observed category-condition relationships are not synonyms or clinical equivalence."
+        },
+        {
+          "rule_id": "BPOR-BR-CL-02",
+          "name": "Valid clinical categories",
+          "rule": "A valid clinical category must belong to the allowed_values defined for studyBPoR.category. CATEGORISER_BLANK, NULL, empty strings and unrecognised category values do not represent valid clinical categories. Exclude these values from valid category analyses, but retain them for overall study counts and category data-quality assessments."
+      }
+      ]
+    },
+    "recruitment_geography": {
+      "description": "Recruitment geography",
+      "rules": [
+        {
+          "rule_id": "BPOR-BR-GE-01",
+          "name": "Recruitment geography",
+          "rule": "UK recruitment scope includes constituent nations; generic UK does not establish a specific nation."
+        }
+      ]
+    },
+    "funding_and_sponsorship": {
+      "description": "Funding and sponsorship",
+      "rules": [
+        {
+          "rule_id": "BPOR-BR-FU-01",
+          "name": "Funding and sponsorship",
+          "rule": "Recorded funder and sponsor are different roles; NIHR support does not necessarily mean NIHR funding."
+        }
+      ]
+    },
+    "temporal_interpretation": {
+      "description": "Temporal interpretation",
+      "rules": [
+        {
+          "rule_id": "BPOR-BR-TM-01",
+          "name": "Temporal interpretation",
+          "rule": "UK financial years run April to March; recorded dates do not establish actual events without source confirmation."
+        }
+      ]
+    },
+    "publications_and_results": {
+      "description": "Publications and results",
+      "rules": [
+        {
+          "rule_id": "BPOR-BR-PR-01",
+          "name": "Publications and results",
+          "rule": "Publication references may describe protocols rather than results."
+        }
+      ]
+    },
+    "study_identification": {
+      "description": "Study identification",
+      "rules": [
+        {
+          "rule_id": "BPOR-BR-ID-01",
+          "name": "Study identification",
+          "rule": "One row per internal registered study record, not necessarily one unique real-world study."
+        }
+      ]
+    },
+    "source_systems": {
+      "description": "Source systems",
+      "rules": [
+        {
+          "rule_id": "BPOR-BR-SO-01",
+          "name": "Source systems",
+          "rule": "CPMS, ISRCTN and CT.gov are contributing source systems with different completeness."
+        }
+      ]
+    }
+  },
+  "query_rules": {
+    "sample_size": {
+      "description": "SQL generation rules for sample-size queries.",
+      "rules": [
+        {
+          "rule_id": "BPOR-QR-SS-01",
+          "name": "Numeric attribute selection",
+          "instruction": "Use the derived numeric attributes for sample-size filtering, comparison and aggregation.",
+          "preferred_columns": [
+            "plannedSampleSize",
+            "ukSampleSize"
+          ],
+          "avoid": "CAST(targetSampleSize AS INTEGER)"
+        },
+        {
+          "rule_id": "BPOR-QR-SS-02",
+          "name": "Overall sample-size filtering",
+          "instruction": "Use plannedSampleSize when filtering by overall recorded sample size.",
+          "sql_example": "WHERE plannedSampleSize >= 1000"
+        },
+        {
+          "rule_id": "BPOR-QR-SS-03",
+          "name": "UK sample-size filtering",
+          "instruction": "Use ukSampleSize when the question explicitly refers to UK recruitment targets.",
+          "sql_example": "WHERE ukSampleSize >= 100"
+        },
+        {
+          "rule_id": "BPOR-QR-SS-04",
+          "name": "No geographical substitution",
+          "instruction": "Do not substitute the overall sample size for a missing UK sample size.",
+          "avoid": "COALESCE(ukSampleSize, plannedSampleSize)"
+        },
+        {
+          "rule_id": "BPOR-QR-SS-05",
+          "name": "Positive sample sizes",
+          "instruction": "Exclude zero and negative values when calculating meaningful sample-size totals and averages.",
+          "sql_examples": [
+            "WHERE plannedSampleSize > 0",
+            "WHERE ukSampleSize > 0"
+          ]
+        },
+        {
+          "rule_id": "BPOR-QR-SS-06",
+          "name": "Missing values",
+          "instruction": "Exclude NULL values from numerical calculations without converting them to zero.",
+          "avoid": "AVG(COALESCE(plannedSampleSize, 0))"
+        },
+        {
+          "rule_id": "BPOR-QR-SS-07",
+          "name": "Recruitment unit compatibility",
+          "instruction": "Filter or group by sampleSizeUnit when calculating sample-size totals or averages. Do not combine incompatible recruitment units.",
+          "sql_example": "GROUP BY sampleSizeUnit"
+        },
+        {
+          "rule_id": "BPOR-QR-SS-08",
+          "name": "Individual participant queries",
+          "instruction": "When the question explicitly concerns individual participants, restrict the query to explicitly identified individual-based recruitment units.",
+          "sql_example": "WHERE sampleSizeUnit IN ('patients', 'participants', 'volunteers')"
+        },
+        {
+          "rule_id": "BPOR-QR-SS-09",
+          "name": "Unspecified recruitment units",
+          "instruction": "Analyse unspecified recruitment units separately and describe the results as recorded numeric sample-size values rather than participant counts.",
+          "sql_example": "WHERE sampleSizeUnit = 'unspecified'"
+        },
+        {
+          "rule_id": "BPOR-QR-SS-10",
+          "name": "Aggregation transparency",
+          "instruction": "Include the number of contributing study records alongside sample-size totals and averages.",
+          "sql_examples": [
+            "COUNT(plannedSampleSize) AS ContributingStudies",
+            "AVG(plannedSampleSize) AS AverageSampleSize",
+            "SUM(plannedSampleSize) AS TotalSampleSize"
+          ]
+        },
+        {
+          "rule_id": "BPOR-QR-SS-11",
+          "name": "Data availability",
+          "instruction": "Use COUNT of the relevant derived column to calculate the number of records with available numeric sample-size values.",
+          "sql_examples": [
+            "COUNT(plannedSampleSize)",
+            "COUNT(ukSampleSize)"
+          ]
+        },
+        {
+          "rule_id": "BPOR-QR-SS-12",
+          "name": "Data completeness percentage",
+          "instruction": "Calculate sample-size availability using all study records within the relevant population as the denominator.",
+          "sql_examples": [
+            "ROUND(100.0 * COUNT(plannedSampleSize) / NULLIF(COUNT(*), 0), 2)",
+            "ROUND(100.0 * COUNT(ukSampleSize) / NULLIF(COUNT(*), 0), 2)"
+          ]
+        },
+        {
+          "rule_id": "BPOR-QR-SS-13",
+          "name": "Source system grouping",
+          "instruction": "Remove leading and trailing spaces when filtering or grouping by source system.",
+          "sql_example": "GROUP BY TRIM(sourceName)"
+        },
+        {
+            "rule_id": "BPOR-QR-SS-14",
+            "name": "Overall and UK comparison",
+            "instruction": "When comparing overall and UK sample sizes for analytical purposes, require both values to be available and positive, and their recruitment units to be compatible. Exclude inconsistent values where the UK sample size exceeds the overall sample size. For data-quality audits, do not filter out the inconsistencies being investigated.",
+            "sql_examples": {
+                "analytical_comparison": "WHERE plannedSampleSize > 0 AND ukSampleSize > 0 AND ukSampleSize <= plannedSampleSize",
+                "data_quality_audit": "WHERE ukSampleSize > plannedSampleSize"
+            }
+        },
+        {
+          "rule_id": "BPOR-QR-SS-15",
+          "name": "Extraction quality queries",
+          "instruction": "Use sampleSizeParseStatus when the question concerns extraction outcomes or preprocessing quality.",
+          "sql_example": "GROUP BY sampleSizeParseStatus"
+        },
+        {
+          "rule_id": "BPOR-QR-SS-16",
+          "name": "Partial extraction",
+          "instruction": "Do not automatically exclude partially parsed records when the specific derived numeric attribute required by the question is available and valid."
+        },
+        {
+          "rule_id": "BPOR-QR-SS-17",
+          "name": "Original textual information",
+          "instruction": "Retrieve targetSampleSize when the question concerns original descriptions, approximate targets, ranges or verification of extracted values."
+        }
+      ]
+    },
+    "recruitment_status": {
+      "description": "Recruitment status",
+      "rules": [
+        {
+          "rule_id": "BPOR-QR-RS-01",
+          "name": "Recruitment status",
+          "instruction": "Use exact LOWER(TRIM(status)) comparisons; distinguish literal not recruiting from all non-recruiting statuses."
+        }
+      ]
+    },
+    "study_type": {
+      "description": "Study type",
+      "rules": [
+        {
+          "rule_id": "BPOR-QR-ST-01",
+          "name": "Study type",
+          "instruction": "Use normalized studyType labels and state whether combined types and patient registries are included."
+        }
+      ]
+    },
+    "clinical_phase": {
+      "description": "Clinical phase",
+      "rules": [
+        {
+          "rule_id": "BPOR-QR-PH-01",
+          "name": "Clinical phase",
+          "instruction": "Use exact normalized phase labels from value_mappings; distinguish unknown and not applicable."
+        }
+      ]
+    },
+    "participant_eligibility": {
+      "description": "Participant eligibility",
+      "rules": [
+        {
+          "rule_id": "BPOR-QR-EL-01",
+          "name": "Participant eligibility",
+          "instruction": "Distinguish female-only from female-eligible; do not interpret missing age bounds or sentinel values without confirmation."
+        }
+      ]
+    },
+    "clinical_classification": {
+      "description": "Clinical classification",
+      "rules": [
+        {
+          "rule_id": "BPOR-QR-CL-01",
+          "name": "Clinical classification",
+          "instruction": "Use exact normalized categories for category questions; retain condition and title evidence for disease-specific textual candidates."
+        },
+        {
+            "rule_id": "BPOR-QR-CL-02",
+            "name": "Valid clinical category filtering",
+            "instruction": "When listing, counting, ranking, grouping or comparing valid clinical categories, restrict studyBPoR.category to the complete allowed_values list defined in the column metadata. Apply LOWER(TRIM(category)) consistently in filtering and grouping. Exclude CATEGORISER_BLANK, NULL, blank and unrecognised category values before aggregation. Do not apply this exclusion to overall study counts or category data-quality assessments."
+        }
+      ]
+    },
+    "recruitment_geography": {
+      "description": "Recruitment geography",
+      "rules": [
+        {
+          "rule_id": "BPOR-QR-GE-01",
+          "name": "Recruitment geography",
+          "instruction": "Match complete trimmed semicolon-separated country tokens; for UK scope include United Kingdom, England, Scotland, Wales and Northern Ireland."
+        }
+      ]
+    },
+    "funding_and_sponsorship": {
+      "description": "Funding and sponsorship",
+      "rules": [
+        {
+          "rule_id": "BPOR-QR-FU-01",
+          "name": "Funding and sponsorship",
+          "instruction": "Use studyFundedBy for funding; NIHR name variants are candidate matching terms, not an exhaustive validated organisation mapping."
+        }
+      ]
+    },
+    "temporal_interpretation": {
+      "description": "Temporal interpretation",
+      "rules": [
+        {
+          "rule_id": "BPOR-QR-TM-01",
+          "name": "Temporal interpretation",
+          "instruction": "Use the requested date field and inclusive start/exclusive end. FY 2025/26 is 2025-04-01 to 2026-04-01 exclusive; quarters start April, July, October and January. Use explicit reference dates."
+        }
+      ]
+    },
+    "publications_and_results": {
+      "description": "Publications and results",
+      "rules": [
+        {
+          "rule_id": "BPOR-QR-PR-01",
+          "name": "Publications and results",
+          "instruction": "Distinguish resultReport from publications; check nonblank values and known placeholders; identify explicit results labels when required."
+        }
+      ]
+    },
+    "study_identification": {
+      "description": "Study identification",
+      "rules": [
+        {
+          "rule_id": "BPOR-QR-ID-01",
+          "name": "Study identification",
+          "instruction": "Use COUNT(*) for study records and trialIdentifyingNumber for external registry identifiers."
+        }
+      ]
+    },
+    "source_systems": {
+      "description": "Source systems",
+      "rules": [
+        {
+          "rule_id": "BPOR-QR-SO-01",
+          "name": "Source systems",
+          "instruction": "Use TRIM(sourceName) for grouping; use all relevant records as completeness denominator."
+        }
+      ]
+    }
+  },
+  "validation_rules": {
+    "sample_size": {
+      "description": "Validation criteria for SQL queries, retrieved evidence and generated answers concerning sample-size information.",
+      "rules": [
+        {
+          "rule_id": "BPOR-VR-SS-01",
+          "name": "Correct attribute selection",
+          "validation": "Verify that the selected sample-size attribute corresponds to the geographical scope and meaning of the question.",
+          "failure_condition": "The SQL uses plannedSampleSize when the question explicitly requests UK recruitment targets.",
+          "severity": "high"
+        },
+        {
+          "rule_id": "BPOR-VR-SS-02",
+          "name": "Numeric data type",
+          "validation": "Verify that numerical filtering and aggregation use the derived INTEGER attributes.",
+          "failure_condition": "The SQL performs numerical aggregation directly on targetSampleSize or relies on unsafe numeric conversion.",
+          "severity": "high"
+        },
+        {
+          "rule_id": "BPOR-VR-SS-03",
+          "name": "Missing value interpretation",
+          "validation": "Verify that missing sample-size values are not interpreted as zero recruitment.",
+          "failure_condition": "NULL values are converted to zero in a manner that distorts the requested calculation.",
+          "severity": "high"
+        },
+        {
+          "rule_id": "BPOR-VR-SS-04",
+          "name": "Positive sample-size validation",
+          "validation": "Verify that sample-size averages and totals exclude non-positive values.",
+          "failure_condition": "Zero or negative sample-size values contribute to a calculation requiring positive targets.",
+          "severity": "medium"
+        },
+        {
+          "rule_id": "BPOR-VR-SS-05",
+          "name": "Recruitment unit consistency",
+          "validation": "Verify that numerical aggregations and comparisons use compatible recruitment units.",
+          "failure_condition": "Individual-based and institutional recruitment units are aggregated into a single total or average.",
+          "severity": "high"
+        },
+        {
+          "rule_id": "BPOR-VR-SS-06",
+          "name": "Unspecified unit interpretation",
+          "validation": "Verify that unspecified recruitment units are not described as confirmed individual participant counts.",
+          "failure_condition": "The answer interprets unspecified sample-size units as individual participants without supporting evidence.",
+          "severity": "high"
+        },
+        {
+          "rule_id": "BPOR-VR-SS-07",
+          "name": "Geographical consistency",
+          "validation": "Verify that overall sample sizes are not substituted for missing UK-specific targets.",
+          "failure_condition": "The SQL or answer infers a UK recruitment target from the overall sample size.",
+          "severity": "high"
+        },
+        {
+          "rule_id": "BPOR-VR-SS-08",
+          "name": "Overall and UK target consistency",
+          "validation": "Where both values are available and their units are compatible, verify that the UK sample size does not exceed the overall sample size.",
+          "validation_sql": "SELECT COUNT(*) FROM studyBPoR WHERE ukSampleSize > plannedSampleSize",
+          "expected_result": 0,
+          "severity": "high"
+        },
+        {
+          "rule_id": "BPOR-VR-SS-09",
+          "name": "Actual recruitment interpretation",
+          "validation": "Verify that the answer does not present recorded sample-size targets as actual recruitment achievements.",
+          "failure_condition": "The answer claims that the extracted sample-size values represent the number of participants actually recruited.",
+          "severity": "high"
+        },
+        {
+          "rule_id": "BPOR-VR-SS-10",
+          "name": "Aggregation evidence",
+          "validation": "Verify that totals and averages are accompanied by the number of contributing study records.",
+          "failure_condition": "An aggregate is presented without sufficient information about the records contributing to the calculation.",
+          "severity": "medium"
+        },
+        {
+          "rule_id": "BPOR-VR-SS-11",
+          "name": "Completeness denominator",
+          "validation": "Verify that data-availability percentages use the complete relevant study population as the denominator.",
+          "failure_condition": "Records with missing sample sizes are excluded before calculating the availability percentage.",
+          "severity": "high"
+        },
+        {
+          "rule_id": "BPOR-VR-SS-12",
+          "name": "Source-specific limitations",
+          "validation": "Verify that comparisons between source systems acknowledge relevant differences in sample-size availability.",
+          "failure_condition": "The answer presents incomplete source-specific data as representative of all studies without qualification.",
+          "severity": "medium"
+        },
+        {
+          "rule_id": "BPOR-VR-SS-13",
+          "name": "Non-exact sample-size interpretation",
+          "validation": "Verify that approximate, ranged, bounded and per-group values are not interpreted as exact overall targets.",
+          "failure_condition": "The SQL or answer derives an unsupported exact target from a non-exact textual representation.",
+          "severity": "high"
+        },
+        {
+          "rule_id": "BPOR-VR-SS-14",
+          "name": "Extraction accuracy interpretation",
+          "validation": "Verify that extraction coverage is not presented as independently verified extraction accuracy.",
+          "failure_condition": "The answer claims that successfully parsed records are necessarily accurate.",
+          "severity": "medium"
+        },
+        {
+          "rule_id": "BPOR-VR-SS-15",
+          "name": "Insufficient evidence",
+          "validation": "Verify that the available attributes provide sufficient evidence to answer the question.",
+          "failure_condition": "The requested information cannot be established from the available sample-size attributes, but the answer presents a definitive result.",
+          "severity": "high",
+          "recommended_action": "Return a qualified or partial answer explaining the data limitation."
+        }
+      ]
+    },
+    "recruitment_status": {
+      "description": "Recruitment status",
+      "rules": [
+        {
+          "rule_id": "BPOR-VR-RS-01",
+          "name": "Recruitment status",
+          "validation": "Check exact status predicates and do not infer historical or site-level recruitment."
+        }
+      ]
+    },
+    "study_type": {
+      "description": "Study type",
+      "rules": [
+        {
+          "rule_id": "BPOR-VR-ST-01",
+          "name": "Study type",
+          "validation": "Check inclusion policy and ensure combined studies are not silently double counted."
+        }
+      ]
+    },
+    "clinical_phase": {
+      "description": "Clinical phase",
+      "rules": [
+        {
+          "rule_id": "BPOR-VR-PH-01",
+          "name": "Clinical phase",
+          "validation": "Check Roman and Arabic variants and whether combined phases are requested."
+        }
+      ]
+    },
+    "participant_eligibility": {
+      "description": "Participant eligibility",
+      "rules": [
+        {
+          "rule_id": "BPOR-VR-EL-01",
+          "name": "Participant eligibility",
+          "validation": "Check sex inclusion policy, age units and missing bounds; do not guarantee eligibility."
+        }
+      ]
+    },
+    "clinical_classification": {
+      "description": "Clinical classification",
+      "rules": [
+        {
+          "rule_id": "BPOR-VR-CL-01",
+          "name": "Clinical classification",
+          "validation": "Do not report keyword candidate counts as verified clinical counts without adequate evidence."
+        },
+        {
+            "rule_id": "BPOR-VR-CL-02",
+            "name": "Valid clinical category validation",
+            "validation": "Verify that queries requesting valid clinical categories restrict the category population to the allowed_values defined for studyBPoR.category before aggregation. Verify that invalid categories are excluded from the SQL results and proposed answer.",
+            "failure_condition": "The SQL does not enforce valid clinical category membership, or the retrieved evidence or proposed answer includes CATEGORISER_BLANK, NULL, blank or unrecognised clinical categories in a valid category analysis.",
+            "severity": "high",
+            "mandatory": true,
+            "recommended_action": "Regenerate SQL using the complete allowed_values list and repeat semantic validation."
+        }
+      ]
+    },
+    "recruitment_geography": {
+      "description": "Recruitment geography",
+      "rules": [
+        {
+          "rule_id": "BPOR-VR-GE-01",
+          "name": "Recruitment geography",
+          "validation": "Check country token boundaries and distinguish geography from site counts or actual recruitment."
+        }
+      ]
+    },
+    "funding_and_sponsorship": {
+      "description": "Funding and sponsorship",
+      "rules": [
+        {
+          "rule_id": "BPOR-VR-FU-01",
+          "name": "Funding and sponsorship",
+          "validation": "Check funding field and qualify textual matches; do not confuse NICE with NIHR."
+        }
+      ]
+    },
+    "temporal_interpretation": {
+      "description": "Temporal interpretation",
+      "rules": [
+        {
+          "rule_id": "BPOR-VR-TM-01",
+          "name": "Temporal interpretation",
+          "validation": "Check date dimension, boundaries, valid dates and planned versus actual interpretation."
+        }
+      ]
+    },
+    "publications_and_results": {
+      "description": "Publications and results",
+      "rules": [
+        {
+          "rule_id": "BPOR-VR-PR-01",
+          "name": "Publications and results",
+          "validation": "Do not infer absence of published results from missing database references or infer findings from links."
+        }
+      ]
+    },
+    "study_identification": {
+      "description": "Study identification",
+      "rules": [
+        {
+          "rule_id": "BPOR-VR-ID-01",
+          "name": "Study identification",
+          "validation": "Check grain and distinguish registry identifiers from internal identifiers."
+        }
+      ]
+    },
+    "source_systems": {
+      "description": "Source systems",
+      "rules": [
+        {
+          "rule_id": "BPOR-VR-SO-01",
+          "name": "Source systems",
+          "validation": "Check source scope and do not treat missing source attributes as zero."
+        }
+      ]
+    }
+  },
+  "data_quality": {
+    "sample_size": {
+      "description": "Observed sample-size availability and validation results following deterministic preprocessing.",
+      "total_study_records": 51660,
+      "original_populated_values": 20215,
+      "fully_parsed_records": 15999,
+      "partially_parsed_records": 331,
+      "extraction_coverage_percentage": 80.78,
+      "overall_targets_available": 16170,
+      "positive_overall_targets": 16168,
+      "uk_targets_available": 2601,
+      "source_coverage": {
+        "CPMS": {
+          "total_records": 13424,
+          "overall_targets": 0,
+          "uk_targets": 0,
+          "limitation": "No sample-size targets are available in the current BPoR extract from CPMS."
+        },
+        "CT.gov": {
+          "total_records": 24766,
+          "overall_targets": 6745,
+          "uk_targets": 0,
+          "limitation": "Only overall numeric sample-size values are available. Their planned or actual enrolment semantics have not been independently verified."
+        },
+        "ISRCTN": {
+          "total_records": 13470,
+          "overall_targets": 9425,
+          "uk_targets": 2601,
+          "limitation": "Overall and explicitly labelled UK targets are available for a subset of study records."
+        }
+      },
+      "qualifier_distribution": {
+        "total_records": 51660,
+        "missing": 32339,
+        "exact": 16330,
+        "other": 2392,
+        "per_group": 275,
+        "range": 158,
+        "maximum": 75,
+        "approximate": 66,
+        "minimum": 23,
+        "exclusive_minimum": 2,
+        "validation": {
+          "all_records_accounted_for": true,
+          "numeric_values_only_in_exact_qualifier": true,
+          "overall_numeric_targets": 16170,
+          "uk_numeric_targets": 2601,
+          "independent_extraction_accuracy_validated": false
+        }
+      },
+      "recruitment_units": {
+        "individual_based": [
+          "patients",
+          "participants",
+          "volunteers"
+        ],
+        "institutional": [
+          "schools",
+          "practices",
+          "sites",
+          "centres",
+          "hospitals",
+          "restaurants"
+        ],
+        "unspecified": "The recruitment unit could not be explicitly established.",
+        "null": "No recruitment unit was assigned."
+      },
+      "validation": {
+        "record_count_preserved": true,
+        "non_positive_overall_targets": 2,
+        "non_positive_uk_targets": 0,
+        "uk_targets_exceeding_overall_targets": 0,
+        "invalid_overall_target_data_types": 0,
+        "invalid_uk_target_data_types": 0,
+        "extraction_accuracy_independently_verified": false
+      }
+    }
+  }
 }

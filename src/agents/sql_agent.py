@@ -5,6 +5,10 @@ import time
 import re
 import tiktoken
 
+from langchain_community.tools.sql_database.tool import QuerySQLCheckerTool
+
+from pydantic import PrivateAttr
+
 from pathlib import Path
 from typing import Any, Dict, List
 
@@ -23,6 +27,12 @@ from src.agents.sql_constants import (
     SQL_SEMANTIC_INTERPRETATION_RULES,
     CPMS_SEMANTIC_RULES,
     BPOR_SEMANTIC_RULES,
+    SCHEMA_ONLY_SQL_AGENT_PREFIX,
+    SCHEMA_ONLY_SQL_QUERY_INTENT_CLASSIFICATION,
+    SCHEMA_ONLY_SQL_EXECUTION_RULES,
+    SCHEMA_ONLY_SQL_TOOL_CALL_RULE,
+    SCHEMA_ONLY_SQL_RESULT_SIZE_CONTROL,
+    SCHEMA_ONLY_SQL_SEMANTIC_INTERPRETATION_RULES,
 )
 
 from langchain_community.utilities import SQLDatabase
@@ -34,8 +44,6 @@ from langchain_community.agent_toolkits import (
 
 from langchain_openai import ChatOpenAI
 
-from sqlalchemy import create_engine, inspect
-from sqlalchemy.pool import NullPool
 
 import logging
 
@@ -111,8 +119,97 @@ class LimitedSQLQueryTool(QuerySQLDatabaseTool):
 
         return result_text
 
+class SQLCheckerLimitError(RuntimeError):
+    """Raised when SQL checker execution limits are exceeded."""
+    pass
 
+
+class ControlledSQLCheckerTool(QuerySQLCheckerTool):
+
+    max_checker_calls: int = 5
+    max_checker_time: float = 60.0
+
+    _checked_queries: dict[str, str] = PrivateAttr(
+        default_factory=dict
+    )
+
+    _call_count: int = PrivateAttr(default=0)
+
+    _start_time: float = PrivateAttr(default=0.0)
+
+    def reset(self):
+
+        self._checked_queries.clear()
+        self._call_count = 0
+        self._start_time = time.perf_counter()
+
+    def _run(self, query: str, run_manager=None):
+
+        if self._start_time == 0.0:
+            self._start_time = time.perf_counter()
+
+        self._call_count += 1
+
+        elapsed = (
+            time.perf_counter() - self._start_time
+        )
+
+        logger.info(
+            "SQL checker invocation: %s/%s",
+            self._call_count,
+            self.max_checker_calls
+        )
+
+        # Enforce checker invocation limit.
+        if self._call_count > self.max_checker_calls:
+
+            raise SQLCheckerLimitError(
+                "SQL checker invocation limit exceeded. "
+                "Generate the required SQL, check it once "
+                "and execute it using sql_db_query."
+            )
+
+        # Check elapsed time before another LLM request.
+        if elapsed >= self.max_checker_time:
+
+            raise SQLCheckerLimitError(
+                "SQL checker time budget exceeded."
+            )
+
+        query_key = query.strip()
+
+        # Prevent repeated LLM checks.
+        if query_key in self._checked_queries:
+
+            logger.warning(
+                "Duplicate SQL checker call blocked: %s",
+                query
+            )
+
+            return (
+                "This SQL has already been checked. "
+                "Execute the following SQL now using "
+                "sql_db_query:\n\n"
+                + self._checked_queries[query_key]
+            )
+
+        # Perform the original LangChain SQL check.
+        checked_sql = super()._run(
+            query,
+            run_manager=run_manager
+        )
+
+        # Cache both the original and corrected SQL.
+        self._checked_queries[query_key] = checked_sql
+
+        self._checked_queries[
+            checked_sql.strip()
+        ] = checked_sql
+
+        return checked_sql
 class LimitedSQLDatabaseToolkit(SQLDatabaseToolkit):
+
+    enable_semantic_layer: bool = True
 
     def get_tools(self):
 
@@ -132,9 +229,12 @@ class LimitedSQLDatabaseToolkit(SQLDatabaseToolkit):
             elif tool.name == "sql_db_schema":
 
                 tool.description = (
-                    "Retrieve the physical schema of specified tables. "
-                    "Use the semantic layer to identify the minimum "
-                    "set of tables necessary to answer the question. "
+                    "Retrieve the physical schema of specified tables. " +
+                    ("Use the semantic layer to identify the minimum "
+                     "set of tables necessary to answer the question. "
+                     if self.enable_semantic_layer else
+                     "Use the physical schema to identify the minimum "
+                     "set of tables necessary to answer the question. ") +
                     "Retrieve only schemas of tables required for "
                     "the requested entities, metrics, dimensions, "
                     "filters or joins. "
@@ -143,6 +243,28 @@ class LimitedSQLDatabaseToolkit(SQLDatabaseToolkit):
                     "Retrieve additional schemas only when necessary "
                     "to resolve uncertainty or correct SQL errors. "
                     "Input: comma-separated table names."
+                )
+
+            elif tool.name == "sql_db_query_checker":
+
+                tool = ControlledSQLCheckerTool(
+                    db=self.db,
+                    llm=self.llm,
+                    max_checker_calls=5,
+                    max_checker_time=60.0,
+                    description=(
+                        "Check a generated SQLite query for "
+                        "syntax and common SQL errors. "
+                        "Check each distinct SQL query only once. "
+                        "After checking, immediately execute "
+                        "the returned SQL using sql_db_query. "
+                        "Do not repeatedly check unchanged SQL. "
+                        "Only check again when the query has "
+                        "been materially modified or an execution "
+                        "error requires correction. "
+                        "SQL checking does not provide "
+                        "database evidence."
+                    )
                 )
 
             updated_tools.append(tool)
@@ -161,6 +283,7 @@ class SQLAgent:
         self,
         database_name: str = "CPMS_RAG",
         model: str = "gpt-4o-mini",
+        enable_semantic_layer: bool = True,
     ):
 
         # 1. Identify database
@@ -194,8 +317,12 @@ class SQLAgent:
         logger.debug("Database path: %s", self.db_path)
 
         # 3. Load semantic layer
-        self.semantic_layer = self.load_semantic_layer(
-            self.database_name
+        if not isinstance(enable_semantic_layer, bool):
+            raise TypeError("enable_semantic_layer must be bool")
+        self.enable_semantic_layer = enable_semantic_layer
+        self.semantic_layer = (
+            self.load_semantic_layer(self.database_name)
+            if enable_semantic_layer else {}
         )
 
         # 4. Connect to SQLite database (read-only)
@@ -308,33 +435,37 @@ class SQLAgent:
         self.llm = ChatOpenAI(
             model=model,
             temperature=0,
+            timeout=30,
+            max_retries=1,
         )
 
         # 7. Create SQL toolkit
         self.toolkit = LimitedSQLDatabaseToolkit(
             db=self.db,
-            llm=self.llm
+            llm=self.llm,
+            enable_semantic_layer=self.enable_semantic_layer
         )
        
-        # 8. Build semantic instructions
+        if self.enable_semantic_layer:
+            # 8. Build semantic instructions
 
-        semantic_context = json.dumps(
-            self.semantic_layer,
-            indent=2,
-            ensure_ascii=False,
-        )
+            semantic_context = json.dumps(
+                self.semantic_layer,
+                indent=2,
+                ensure_ascii=False,
+            )
 
-        # Select database-specific rules
-        database_rules = {
-            "CPMS_RAG": CPMS_SEMANTIC_RULES,
-            "BPoR": BPOR_SEMANTIC_RULES,
-        }
+            # Select database-specific rules
+            database_rules = {
+                "CPMS_RAG": CPMS_SEMANTIC_RULES,
+                "BPoR": BPOR_SEMANTIC_RULES,
+            }
 
-        specific_rules = database_rules[
-            self.database_name
-        ]
+            specific_rules = database_rules[
+                self.database_name
+            ]
 
-        semantic_instructions = f"""
+            semantic_instructions = f"""
 DATABASE: {self.database_name}
 
 SEMANTIC LAYER:
@@ -343,23 +474,35 @@ SEMANTIC LAYER:
 {specific_rules}
 """
 
-        # Escape JSON braces for LangChain
-        semantic_instructions = (
-            semantic_instructions
-            .replace("{", "{{")
-            .replace("}", "}}")
-        )
+            # Escape JSON braces for LangChain
+            semantic_instructions = (
+                semantic_instructions
+                .replace("{", "{{")
+                .replace("}", "}}")
+            )
 
-        # Construct the complete SQL prompt prefix
-        prefix = "\n\n".join([
-            SQL_AGENT_PREFIX,
-            SQL_QUERY_INTENT_CLASSIFICATION,
-            SQL_SEMANTIC_INTERPRETATION_RULES,
-            SQL_EXECUTION_RULES,
-            SQL_RESULT_SIZE_CONTROL,
-            SQL_TOOL_CALL_RULE,
-            semantic_instructions,
-        ])
+            # Construct the complete SQL prompt prefix
+            prefix = "\n\n".join([
+                SQL_AGENT_PREFIX,
+                SQL_QUERY_INTENT_CLASSIFICATION,
+                SQL_SEMANTIC_INTERPRETATION_RULES,
+                SQL_EXECUTION_RULES,
+                SQL_RESULT_SIZE_CONTROL,
+                SQL_TOOL_CALL_RULE,
+                semantic_instructions,
+            ])
+
+        else:
+            semantic_context = specific_rules = semantic_instructions = ""
+            prefix = "\n\n".join([
+                SCHEMA_ONLY_SQL_AGENT_PREFIX,
+                SCHEMA_ONLY_SQL_QUERY_INTENT_CLASSIFICATION,
+                SCHEMA_ONLY_SQL_SEMANTIC_INTERPRETATION_RULES,
+                SCHEMA_ONLY_SQL_EXECUTION_RULES,
+                SCHEMA_ONLY_SQL_RESULT_SIZE_CONTROL,
+                SCHEMA_ONLY_SQL_TOOL_CALL_RULE,
+            ])
+        self.prompt_prefix = prefix
 
         # 9. Token diagnostics
 
@@ -402,7 +545,21 @@ SEMANTIC LAYER:
             },
         )
 
-
+        logger.info(
+            "\n=== SQL EXECUTOR CONFIGURATION ===\n"
+            "Database: %s\n"
+            "Source file: %s\n"
+            "Executor type: %s\n"
+            "Max iterations: %s\n"
+            "Max execution time: %s\n"
+            "Early stopping method: %s",
+            self.database_name,
+            Path(__file__).resolve(),
+            type(self.agent).__name__,
+            self.agent.max_iterations,
+            self.agent.max_execution_time,
+            self.agent.early_stopping_method
+        )
         logger.info(
             "SQLAgent initialised: %s",
             self.database_name
@@ -682,6 +839,11 @@ SEMANTIC LAYER:
           independently verified answers.
         """
 
+        if not self.enable_semantic_layer:
+            if (semantic_context or "").strip():
+                raise ValueError("Schema-only mode rejects semantic context")
+            if correction_feedback is not None:
+                raise ValueError("Schema-only mode rejects reflection feedback")
         correction_block = self.build_correction_feedback_block(correction_feedback)
 
         max_attempts = 2
@@ -805,6 +967,15 @@ END OF QUESTION-SPECIFIC SEMANTIC CONTEXT
 
             else:
 
+                retry_definition_rule = (
+                    "- Apply the semantic definitions for\n  the selected database."
+                    if self.enable_semantic_layer else
+                    "- Use the physical schema and observed database values."
+                )
+                retry_candidate_rule = (
+                    "applicable semantic rules" if self.enable_semantic_layer
+                    else "the available database evidence"
+                )
                 agent_question = f"""
 Original question:
 {question}
@@ -820,8 +991,7 @@ You MUST:
 - Verify the required tables and columns
   against the actual database schema.
 
-- Apply the semantic definitions for
-  the selected database.
+{retry_definition_rule}
 
 - Generate a valid SQLite SELECT query.
 
@@ -840,7 +1010,7 @@ You MUST:
 
 - Retrieve a separate candidate count
   when required by the question or
-  applicable semantic rules.
+  {retry_candidate_rule}.
 
 - Do not confuse a textual candidate count
   with a verified semantic match count.
@@ -870,19 +1040,35 @@ Never invent tables, columns or results.
 
 MANDATORY EXECUTION REQUIREMENT:
 
-Do not return a description of what you
-intend to do.
+Follow this SQL tool sequence:
 
-After identifying the relevant schema,
-generate the SQL query and execute it
-using the sql_db_query tool.
+1. Identify the required tables.
+2. Retrieve the necessary physical schema.
+3. Generate the SQL query.
+4. Check the SQL query once.
+5. Execute the checked SQL using sql_db_query.
+6. Inspect the actual database results.
+7. Generate the proposed answer.
 
-Do not finish with statements such as
+Never repeatedly check an unchanged SQL query.
+
+After sql_db_query_checker returns a query,
+the next action must be SQL execution unless
+a material correction is required.
+
+Only check a query again when it has been
+modified or an execution error requires correction.
+
+SQL checking is not SQL execution.
+
+Do not return a description of intended actions.
+
+Do not finish with statements such as:
 "I will generate the SQL query" or
 "I will execute the query".
 
-A final database answer must be based
-on actual SQL execution results.
+A final database answer must be based on
+actual SQL execution results.
 
 """
 
@@ -911,6 +1097,12 @@ on actual SQL execution results.
             # =========================================
 
             try:
+
+                for tool in self.agent.tools:
+
+                    if isinstance(tool, ControlledSQLCheckerTool):
+
+                        tool.reset()
 
                 result = self.agent.invoke({
                     "input": agent_question

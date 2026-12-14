@@ -8,6 +8,10 @@
 \usepackage{array}
 \usepackage{xltabular}
 
+\usepackage{booktabs}
+\usepackage{xltabular}
+\usepackage[table]{xcolor}
+
 \usepackage[
     backend=biber,
     style=authoryear,
@@ -20,21 +24,46 @@
     dashed=false,
     doi=true,
     url=true,
-    isbn=false
+    isbn=false,
+    eprint=false,
+    abbreviate=true,
+    dateabbrev=true
 ]{biblatex}
 
 \DeclareDelimFormat{nameyeardelim}{\addcomma\space}
 \DeclareDelimFormat[textcite]{nameyeardelim}{\addspace}
+
+% Consistent author name format
+\DeclareNameAlias{sortname}{family-given}
+\DeclareNameAlias{default}{family-given}
+
+% Remove quotation marks around article titles
+\DeclareFieldFormat[article,inproceedings]{title}{#1}
+
+% Remove "In:" from journal articles only
+\renewbibmacro*{in:}{%
+    \ifentrytype{article}{}{%
+        \printtext{\bibstring{in}\intitlepunct}}}
+
+% Compact volume and issue formatting
+\renewbibmacro*{volume+number+eid}{%
+    \printfield{volume}%
+    \printfield[parens]{number}%
+    \setunit{\addcomma\space}%
+    \printfield{eid}}
+
+% Compact bibliography layout
+\renewcommand*{\bibfont}{\small}
+\setlength{\bibitemsep}{1pt}
+\setlength{\bibparsep}{0pt}
+\setlength{\bibhang}{1em}
 
 \addbibresource{lit.bib}
 
 
 \usepackage[table]{xcolor}
 \usepackage{microtype}
-\setlength{\emergencystretch}{3em}
-
-\usepackage{pgfplots}
-\pgfplotsset{compat=1.18}
+\setlength{\emergencystretch}{1em}
 
 \usepackage{float}
 
@@ -44,11 +73,28 @@
 \usepackage{tikz}
 \usepackage{xcolor}
 \usepackage{graphicx}
+\usepackage{subcaption}
 
 \usepackage{pgfplots}
 \usepgfplotslibrary{groupplots}
+\usetikzlibrary{calc}
 \pgfplotsset{compat=1.18}
+\usepackage{fix-cm}
 
+\setlength{\textfloatsep}{6pt}
+\setlength{\floatsep}{6pt}
+\setlength{\intextsep}{10pt}
+\setlength{\abovecaptionskip}{5pt}
+\setlength{\belowcaptionskip}{0pt}
+
+\usepackage{caption}
+\usepackage{caption}
+
+\captionsetup[figure]{
+    font=scriptsize,
+    labelfont=bf,
+    skip=3pt
+}
 
 
 \begin{document}
@@ -62,340 +108,280 @@
 \maketitle
 
 \begin{abstract}
-    This study presents a domain-specific multi-agent Retrieval Augmented Generation (RAG) framework for health and care research in the UK. Navigating the UK health and care research ecosystem is notorious complex, requiring researchers to access various digital systems to registry studies, secure funding,  obtain approvals, manage volunteers recruitment, monitor the study performance and oversee study closure. To address this difficulty, the proposed framework aggregates from authoritative UK health and care sources—comprising five websites (including Google Sites and PDF documentation) processed into 6,325 unique textual chunks, alongside 13.5 million relational records distributed across two structured databases. Domain adaptation is achieved through a semantic normalization module incorporating 1,009 domain-specific terms, paired with database semantic layers derived from organisational data dictionaries. Enabling natural language queries across the entire study lifecycle, the system dynamically tailors its output into conversational guidance or structured reports depending on query complexity. The framework is evaluated against a complexity-stratified benchmark of 120 domain-specific questions assessing retrieval effectiveness, SQL correctness, answer accuracy, and the impact of agent-based reflection. Ultimately, this approach reduces administrative burden and enhances oversight across the research lifecycle.
+    Navigating the UK health and care research ecosystem is notoriously complex, requiring researchers to access various digital systems to register studies, secure funding, obtain approvals, manage volunteer recruitment, monitor study performance, and oversee study closure. While Large Language Models (LLMs) and Retrieval-Augmented Generation (RAG) frameworks offer significant potential for querying external sources, standard implementations struggle with retrieval precision, domain-specific semantic interpretation, and accurate Text-to-SQL generation.
+
+    To address these limitations, this study aims to design and evaluate a domain-specific multi-agent RAG framework tailored to the UK health and care research lifecycle. The framework introduces a hybrid architecture that aggregates a curated knowledge base with data extracted from authoritative UK health and care sources and 115,000 real-world trials distributed across two structured databases. Its novelty comes from combining organizational data dictionaries and database semantic layers with a semantic normalization module incorporating 1,009 domain-specific terms, alongside agents that dynamically tailor outputs into conversational guidance or structured reports based on query complexity.
+
+    Overall, this study revealed that hybrid retrieval improved nDCG@3 by 7.51\% and 11.58\% compared with dense and sparse retrieval, respectively; database semantic enrichment significantly improved SQL execution accuracy from 15.00\% to 36.67\%; and although reflective reasoning did not improve SQL correctness, it increased the proportion of published responses supported by correct SQL to 52.87\% at the expense of answer coverage. These findings demonstrate that combining hybrid retrieval with domain-specific semantic enrichment substantially improves reliability when querying complex UK health and care research data, while highlighting a critical safety–coverage trade-off for deploying trustworthy Artificial Intelligence (AI) assistants in regulated research environments.
 
     \keywords{RAG, multi-agent, data mining, agentic RAG, domain-specific RAG, semantic normalization, UK health and care research.}
 \end{abstract}
 
 \section{Introduction}
 
-    The design of a study in health and care research is evolving with innovative approaches, new technologies, data sources, updated regulatory framework, and guidelines.  \cite{grandinetti2026evolving} raised the concern that the researchers need to understand this concept to better navigate the complex health research landscape and the regulatory framework in the UK. 
+    The design of a study, which defines how participants, data, and methods are structured to answer a research question, is rapidly evolving alongside new technologies, data sources, and regulatory guidelines.  \textcite{grandinetti2026evolving} raised the point that researchers need to understand this concept to better navigate the complex landscape and the regulatory framework in the UK. 
 
-    A survey conducted by \cite{moran2026simple} confirms this concerns showing that from the researchers point of view the health research landscape in UK has a complex and bureaucratic approval process, the systems are not easy, the support is not always available, the processes change frequently, and are inflexible and disjoint.
+    \textcite{moran2026simple} corroborates this concerns from a researcher's point of view, stating that the current research landscape in the UK is complex and bureaucratic. Reasons for this include: strict and convoluted approval processes, use of difficult systems, limited access to support, and  frequent changes to processes that are inflexible and disjointed. 
 
-    Researchers have explored the potential of Artificial Intelligence (AI) agents to support the research process. \cite{njei2026artificial} presented a study showing the use of AI agents transforming the research process, and enabling decision-making in health and care research. However, a gap remains in the application of AI to support the researchers to navigate the complex health and care research landscape. In particular, there is a need for an integrated approach capable of accessing and reasoning across multiple heterogeneous data sources, including structured and unstructured information, to provide relevant guidance to researchers throughout the study Lifecycle.
+    Researchers have explored the potential of AI agents to support the research process. \textcite{njei2026artificial} presented a study showing the use of AI agents transforming the research process, enabling decision-making in health and care research. However, a gap remains in the implementation of AI to support researchers in this complex research landscape. In particular, there is a need for an integrated approach capable of accessing and reasoning across multiple heterogeneous data sources, including structured and unstructured information, to provide relevant guidance to researchers throughout the study Lifecycle.
 
-    The healthcare landscape is defined by highly specialised bodies of knowledge that are frequently evolving. Complex terminologies and nuanced expressions are present in documents requiring deep contextual understanding and years of training. The Retrieval-augmented generation (RAG) has emerged as a powerful solution particularly in domain-specific and knowledge-intensive tasks, presenting a significant advancement in processing and summarising information from research literature, retrieving evidence-based information from trusted datasets and guidelines \cite{He2025EnhancingLLM}. The naive RAG operates in basic principles with static chunking strategy, and the retrieval relying only on embedding's similarity, which can lead to inaccuracy and  select irrelevant chunks \cite{aboelenen2025rag}. A more advanced RAG approach is the multi-agent RAG, where multiple specialised agents work together to collaborate and perform task decomposition, data retrieval, and result generation \cite{li2026experiencecompassmultiagentrag}. However,  most existing RAG frameworks are insufficient for domain-specific tasks. Methods applied to specialised domains highlight the necessity of domain-specific mechanisms  \cite{Zhang2025DomainSpecificRAG} and a semantic normalization module to mitigate the semantic gap caused by terminological diversity \cite{feng2026bridging}. 
+    The health and care landscape, defined by highly specialised bodies of knowledge such as Health Research Authority (HRA) and Medicines and Healthcare products Regulatory Agency (MHRA) is frequently evolving. Complex terminologies and nuanced expressions are used requiring deep contextual understanding. The RAG framework has emerged as a powerful solution particularly in domain-specific and knowledge-intensive tasks. This presents a significant advancement in processing and summarising information from research literature and retrieving evidence-based information from trusted datasets and guidelines \parencite{He2025EnhancingLLM}. The naive RAG operates on basic principles based on static chunking strategy, with the retrieval relying only on embedding similarity, which can lead to inaccuracy and  selection of irrelevant chunks \parencite{aboelenen2025rag}. A more advanced RAG approach is the multi-agent RAG, where multiple specialised agents work together to collaborate and perform task decomposition, data retrieval, and result generation \parencite{li2026experiencecompassmultiagentrag}. However,  most existing RAG frameworks are insufficient for domain-specific tasks. Methods applied to specialised domains highlight the necessity of domain-specific mechanisms  \parencite{Zhang2025DomainSpecificRAG} and a semantic normalization module to mitigate the semantic gap caused by terminological diversity \parencite{feng2026bridging}. 
 
-    This study highlights the use of RAG framework as a core mechanism for conferring up-to-date domain expertise that functions as an external memory, extracting relevant clinical information from large documents. It presents NIHR-RAG, a domain specific multi-agent RAG framework is designed to support the health and care researchers in the UK by providing a comprehensive solution for navigating the complex research landscape, reducing administrative burden, and enhancing study oversight. The NIHR-RAG retrieves information from multiple sources to respond to queries in a natural language format, guiding the research to navigate this ecosystem and to monitor the performance of their studies. 
+    To address the fragmentation of health and care research governance, this study introduces NIHR-RAG, a novel domain-specific, multi-agent RAG framework designed to support UK researchers in navigating the health and care research landscape, easily searching for data about their studies from UK based databases to allow them manage their studies better. It aims to do this by reducing administrative burden and by monitoring study performance using natural language queries. Unlike conventional RAG pipelines that operate solely using unstructured text, NIHR-RAG's primary novelty lies in unifying multi-agent orchestration with a dedicated semantic normalization layer,  which is tailored to the UK health and care domain with information distributed across heterogeneous structured databases and unstructured documentation. Prior to downstream processing, this layer resolves terminological ambiguity by mapping domain-specific acronyms, synonyms, and variant expressions to standardized clinical concepts, data dictionaries, and underlying database entities, attributes, and business rules. Guided by this standardized representation, a supervisor agent dynamically routes queries across specialized Text-to-SQL agents and hybrid (dense and sparse) retrieval pathways, while a  reflection mechanism grades evidence sufficiency and refines queries until a verified, accurate answer is produced.
 
-    The novelty of this approach lies in the ability to integrate a multi-agent RAG within the UK health and care research domain, where the information is distributed across heterogeneous structured and unstructured sources and the addition of semantic normalization to facilitate the consistent use and interpretation of domain-specific terminology by mapping acronyms, synonyms, and alternative expressions to standardised domain concepts. A key aspect of the  NIHR-RAG is the use of a supervisor agent that orchestrates the interaction between specialised agents, enabling dynamic routing of queries to the appropriate retrieval mechanism and subsequent steps. The framework combines dense and sparse retrieval methods to access structured and unstructured data sources, and applies reflection to grade the context and re-write the question until it finds an appropriate answer.
+    To demonstrate the effectiveness of the NIHR-RAG, experiments were conducted to extract information from publicly accessible content from three UK health and care research websites, the National Institute for Health and Care Research (NIHR), Be Part of Research (BPoR), the HRA, and from NIHR systems' databases. Additionally, ablations are performed to analyse the contributions of individual architectural components, including dense and sparse retrieval, semantic normalization, and domain-enriched database semantic layers. This was done to investigate to what extent a domain-specific multi-agent RAG framework could improve the accuracy, reliability, and accessibility of information retrieval across heterogeneous structured and unstructured data sources.
 
-\section{Literature Review}
+    Four questions were used to assess individual components of the framework.
 
-    Recent studies have introduced multi-agent RAG to address individual aspects of retrieval and reasoning. However, the reviewed literature shows limited investigation on domain-specific multi-agent RAG architecture that integrates hybrid retrieval of structured and unstructured information with semantic normalization to improve information retrieval and answer relevance.
-
-    \cite{chang2025mainrag} propose MAIN-RAG, a Multi Agent Filtering Retrieval-Augmented Generation where three agents work together after the retrieval stage to infer answers, evaluate relevant information, and filter noisy documents. MAIN-RAG is evaluated in a zero-shot setting across multiple downstream tasks, including scientific multiple-choice reasoning, open-domain factual question answering and long-form answer generation.
-
-    \cite{Liu2025HM-RAG} present HM-RAG, a multi-agent RAG framework for multi-hop question answering across two distinct application domains, where multiple agents collaborate to dissect complex queries into simpler sub-tasks, that carry out parallel, modality-specific retrieval for vector, graph, and web-based databases, and a final agent that resolve discrepancies in retrieval results. 
-
-    \cite{Kumar2026AutonomousMultiAgent} include a query routing agent to address if the query should be addressed through RAG or text-to-SQL, retrieves structured and unstructured data from a cross-domain, however it does not include a reflection agent to grade the context and re-write the question until it finds an appropriate answer.
-    
-    \cite{besrour2025squai} presents SQuAI, a multi-agent RAG that provides a question-answering system interface allowing the user to configure the retrieval system such as hybrid, dense or sparse. It adopts a relevance-filtering approach inspired by MAIN-RAG \cite{chang2025mainrag} assess the contextual relevance of retrieved information. This framework is evaluated using full-text arXiv papers from 1991 to 2024 spanning multiple scientific disciplines including computer science, mathematics, and physics. 
-
-    \cite{Du2025} present RAMAS, a domain-specific multi-agent RAG created to select few-shot examples from documents retrieved from the known databases PhraseBank and Twitter Financial and perform Financial Sentiment Analysis (FSA). The RAMAS orchestrates conversable agents to generate sentiment polarity, review and validate the FSA generated, and to arbitrate the consensus among the three agents.
-
-    AURA is a domain-specific multi-agent RAG framework for automated documentation and maintainability analysis in Python-based Extract--Transform--Load (ETL) repositories. It combines AST-based code extraction, repository-aware retrieval, and static analysis with four specialised agents to generate documentation, detect design smells, and suggest refactoring improvements. \cite{Jain2026AgenticRAG}.
-    
-    \cite{Zhang2025DomainSpecificRAG} presents a domain-specific RAG applied to the automotive domain. The AutoDoc-RAG integrates a hybrid retrieval combined with semantic normalization to improve retrieval stability, to deal with hierarchical document structures. They also used a multi-hop reasoning controller combined with a cross-attention mechanism to align retrieval with generative objectives. However, its architecture is primarily organised as a sequence of specialised computational modules rather than explicitly defined autonomous agents.
-
-    CDE-Mapper proposes a modular RAG framework that links clinical data elements (CDEs) to standardised concepts in controlled medical vocabularies, addressing terminological ambiguity and structural complexity in healthcare data. It uses a hybrid retrieval system: sparse retrieval (SPLADE) and dense retrieval (SapBERT), filters candidate concepts, and re-ranks them using classification and relevance scoring. \cite{gilani2025cde}.  While CDE-Mapper demonstrates the value of terminology standardisation in clinical data harmonisation, its primary objective is concept linking rather than domain-specific question answering. In contrast, the proposed architecture incorporates semantic normalization during query preprocessing to improve retrieval across heterogeneous UK health and care research information sources.
-
-    \subsection{Research Gap and Research Questions}
-
-    The NIHR-RAG is evaluated on domain-specific data sources, including NIHR and HRA websites, and NIHR systems' databases. To avoid sensitive data issues, this project uses only non-commercial studies.
-
-    Table~\ref{tab:rag_comparison} compares the proposed framework (NIHR-RAG) with existing approaches and shows which limitations it addresses. While existing domain-specific approaches like AutoDoc-RAG and Main-RAG address specific fields, only AutoDoc-RAG incorporates semantic normalization. In contrast, the NIHR-RAG framework specifically targets the UK health and care research domain, leveraging NIHR proprietary knowledge to retrieve relevant policies, specialised facts, and niche data. Its semantic normalization resolves domain-specific acronyms, synonyms and equivalent concepts, which improves query interpretation and retrieval accuracy.
-    
-    \medskip
-
-    \textbf{Research Question:} To what extent can a domain-specific multi-agent Retrieval-Augmented Generation (RAG) framework improve the accuracy, reliability and accessibility of information retrieval across heterogeneous structured and unstructured data sources in the UK health and care research ecosystem?
-
-    \medskip
-
-    Four sub-questions address individual components of the framework.
     \begin{itemize}
-    \item \textbf{Hybrid information retrieval:} 
+    \item \textbf{RQ1: Hybrid information retrieval:} 
      To what extent does hybrid retrieval, combining dense semantic retrieval and sparse lexical retrieval, improve retrieval effectiveness compared with individual retrieval approaches in a domain-specific health and care research corpus?
 
-    \item \textbf{Domain-specific normalization:}
+    \item \textbf{RQ2: Domain-specific normalization:}
     How does domain-specific semantic normalization influence query interpretation and information retrieval effectiveness across heterogeneous health and care research information sources?
 
-    \item \textbf{Semantic layers and Text-to-SQL:}
+    \item \textbf{RQ3: Semantic layers and Text-to-SQL:}
     To what extent can domain-enriched database semantic layers support accurate Text-to-SQL generation across heterogeneous relational databases and different levels of query complexity?
 
-    \item \textbf{Reflective reasoning:} 
+    \item \textbf{RQ4: Reflective reasoning:} 
     To what extent does agent-based reflective reasoning improve the correctness and reliability of SQL generation and final responses in a domain-specific multi-agent RAG framework?
-    \end{itemize}
 
-\begingroup
-\setlength{\tabcolsep}{3pt}
+   \end{itemize}
 
+    
+\section{Literature Review}
 
-\arrayrulecolor{gray!70}
-\setlength{\arrayrulewidth}{0.6pt}
-\renewcommand{\arraystretch}{1.5}
-\begin{xltabular}{\textwidth}{
-    |>{\centering\arraybackslash}p{3.0 cm}
-    |>{\centering\arraybackslash}p{1.3cm}
-    |>{\centering\arraybackslash}p{1.5cm}
-    |>{\centering\arraybackslash}X
-    |>{\centering\arraybackslash}X|
-}
+    Recent studies have introduced RAG to address individual aspects of retrieval and reasoning. However, the reviewed literature shows limited investigation on domain-specific multi-agent RAG architecture that integrates hybrid retrieval of structured and unstructured information with semantic normalization to improve information retrieval and answer relevance.
 
-\caption{Comparison of the NIHR-RAG architecture with existing RAG approaches across key architectural characteristics}
-\label{tab:rag_comparison}\\
-\hline
+    \textcite{chang2025mainrag} proposed MAIN-RAG, a Multi Agent Filtering Retrieval-Augmented Generation where three agents work together after the retrieval stage to infer answers, evaluate relevant information, and filter noisy documents. \textcite{Liu2025HM-RAG} presented HM-RAG, a multi-agent RAG framework for multi-hop question answering across two distinct application domains. 
 
-\rowcolor{gray!20}
-\textbf{Study} &
-\textbf{Multi-Agent} &
-\textbf{Retrieval Strategy} &
-\textbf{Domain-Specific} &
-\textbf{Semantic Normalization} \\ 
-\hline
-\endfirsthead
+    \textcite{Kumar2026AutonomousMultiAgent} included a query routing agent to address if the query should be addressed through RAG or text-to-SQL, retrieving structured and unstructured data from a cross-domain. \textcite{besrour2025squai} presented SQuAI, a multi-agent RAG that provides a question-answering system allowing the user to configure the retrieval system such as hybrid, dense or sparse. It adopts a relevance-filtering approach inspired by MAIN-RAG \parencite{chang2025mainrag}.  
 
-MAIN-RAG \cite{chang2025mainrag} 
-& Multi-agent 
-& Dense retrieval
-& Open Domain 
-& Not reported\\ \hline
+    \textcite{Du2025} presented RAMAS, a domain-specific multi-agent RAG created to select few-shot examples from documents retrieved from know databases (PhraseBank and Twitter Financial) to perform Financial Sentiment Analysis. AURA is a domain-specific multi-agent RAG for automated documentation and maintainability analysis in Python-based Extract--Transform--Load repositories. \parencite{Jain2026AgenticRAG}.
+    
+    \textcite{Zhang2025DomainSpecificRAG} presented AutoDoc-RAG,a domain-specific RAG applied to the automotive domain that integrates a hybrid retrieval combined with semantic normalization to improve retrieval stability, to deal with hierarchical document structures. CDE-Mapper proposes a modular RAG framework that links clinical data elements (CDEs) to standardised concepts in controlled medical vocabularies, addressing terminological ambiguity and structural complexity in healthcare data. It uses a hybrid retrieval system, and  incorporates semantic normalization during query preprocessing to improve retrieval across heterogeneous UK health and care research information sources. \parencite{gilani2025cde}.
 
-HM-RAG \cite{Liu2025HM-RAG} 
-& Multi-agent 
-& Dense retrieval 
-& Multi-domain 
-& Not reported\\ \hline
+    Table \ref{tab:rag_comparison} compares the proposed framework (NIHR-RAG) with existing approaches and shows which limitations it addresses. While existing domain-specific approaches like AutoDoc-RAG and Main-RAG address specific fields, only AutoDoc-RAG incorporates semantic normalization. In contrast, the NIHR-RAG specifically targets the UK health and care research domain, leveraging NIHR proprietary knowledge to retrieve relevant policies, specialised facts, and niche data. Its semantic normalization resolves domain-specific acronyms, synonyms and equivalent concepts, which improves query interpretation and retrieval accuracy.
+    
 
-Hybrid RAG \& Text-to-SQL \cite{Kumar2026AutonomousMultiAgent} 
-& Multi-agent 
-& Hybrid retrieval
-& Cross domain 
-& Not reported \\ \hline
+    \begingroup
+    \small
+    \setlength{\tabcolsep}{4pt}
+    \renewcommand{\arraystretch}{0.95}
+    \setlength{\extrarowheight}{0pt}
 
-SQuAI  \cite{besrour2025squai} 
-& Multi-agent 
-& Hybrid retrieval
-& Cross-domain 
-& Not reported\\ \hline
+    \begin{xltabular}{\textwidth}{
+        @{}
+        >{\raggedright\arraybackslash}p{2.8cm}
+        >{\centering\arraybackslash}p{1.4cm}
+        >{\centering\arraybackslash}p{1.5cm}
+        >{\raggedright\arraybackslash}X
+        >{\centering\arraybackslash}p{1.9 cm}
+        @{}
+    }
 
-RAMAS \cite{Du2025}
-& Multi-agent
-& Dense retrieval
-& Yes (Financial)
-& Not reported \\ \hline
+    \caption{Comparison of the NIHR-RAG with 
+    existing RAG approaches}
+    \label{tab:rag_comparison}\\
 
-AURA \cite{Jain2026AgenticRAG}
-& Multi-agent
-& Sparse retrieval
-& Yes (Software Engineering)
-& Not reported \\ \hline
+    \toprule
+    \textbf{Study} &
+    \textbf{Agent Type} &
+    \textbf{Retrieval} &
+    \textbf{Domain} &
+    \textbf{Semantic Norm.} \\
+    \midrule
+    \endfirsthead
 
-AutoDoc-RAG \cite{Zhang2025DomainSpecificRAG} 
-& Modular pipeline
-& Dense retrieval 
-& Yes (Automotive)
-& Semantic Normalization \\ \hline
+    \toprule
+    \textbf{Study} &
+    \textbf{Agent Type} &
+    \textbf{Retrieval} &
+    \textbf{Domain} &
+    \textbf{Semantic Norm.} \\
+    \midrule
+    \endhead
 
-CDE-Mapper \cite{gilani2025cde}
-& Modular pipeline
-& Hybrid retrieval
-& Yes (Healthcare)
-& Semantic Normalization \\ 
-\hline
+    \midrule
+    \endfoot
 
-NIHR-RAG 
-& Multi-agent 
-& Hybrid retrieval 
-& Yes (Healthcare Research)
-& Semantic Normalization \\ 
-\hline
+    \bottomrule
+    \endlastfoot
 
-\end{xltabular}
+    MAIN-RAG %\parencite{chang2025mainrag}
+    & MA & Dense & Open & NR \\
+
+    HM-RAG %\parencite{Liu2025HM-RAG}
+    & MA & Dense & Multi-domain & NR \\
+
+    Hybrid RAG \& Text-to-SQL %\parencite{Kumar2026AutonomousMultiAgent}
+    & MA & Hybrid & Cross-domain & NR \\
+
+    SQuAI %\parencite{besrour2025squai}
+    & MA & Hybrid & Cross-domain & NR \\
+
+    RAMAS %\parencite{Du2025}
+    & MA & Dense & Financial & NR \\
+
+    AURA %\parencite{Jain2026AgenticRAG}
+    & MA & Sparse & Software Engineering & NR \\
+
+    AutoDoc-RAG %\parencite{Zhang2025DomainSpecificRAG}
+    & MP & Dense & Automotive & Yes \\
+
+    CDE-Mapper %\parencite{gilani2025cde}
+    & MP & Hybrid & Healthcare & Yes \\
+
+    \midrule
+    \textbf{NIHR-RAG}
+    & \textbf{MA}
+    & \textbf{Hybrid}
+    & \textbf{Healthcare Research}
+    & \textbf{Yes} \\
+
+    \end{xltabular}
+
+    \vspace{-0.3cm}
+    {\footnotesize
+    \textit{Note:} MA = Multi-agent; MP = Modular pipeline;
+    NR = Not reported; Norm. = Normalisation.
+    \par}
+
+    \endgroup
 
     
 \FloatBarrier
 
 \section{Methodology}
 
-    The following framework is intended to support healthcare researchers to search information required to set up and run a study in UK using natural language. The application of a domain-specific multi-agent RAG enhances the data collection from disparate websites and provide a way to engage with NIHR databases to monitor their studies. The overall architecture comprises five specialised agents to route the user's query to the most appropriate source of information, to extract information from the NIHR databases (BPoR and CPMS), to extract information from relevant websites, evaluates the retrieved evidence and proposed responses, providing corrective feedback that enables the framework to iteratively refine information retrieval, SQL generation and answer formulation, and provides the final evidence-grounded response, accompanied by an evidence sufficiency grade and the associated information sources. The architecture is presented in the figure (Figure \ref{fig:RAGArchitecture}). The aim of this project is to improve the accuracy, relevance, and reliability of search with AI-generated responses by grounding them in information retrieved from external knowledge sources.
+    The aim of this project is to improve the accuracy, relevance, and reliability of AI-generated search responses by grounding them in information retrieved from external knowledge sources. The NIHR-RAG framework is intended to support healthcare researchers to search for information required to set up and run a study in the UK using natural language. The use of a domain-specific multi-agent RAG enhances data collection from disparate websites and provides a way  for researchers to use NIHR databases to monitor their studies. The overall architecture comprises five specialised agents, each designed to undertake a specific task within the retrieval and answer generation workflow, enabling integration of different retrieval mechanisms. The agents operate within a coordinated workflow managed by the Supervisor Agent, which orchestrates their interactions according to the nature of the user query and the evidence required to generate a grounded response. The architecture is presented in the figure (Figure \ref{fig:RAGArchitecture}). 
     
-\begin{figure}[htbp]
-    \centering
-    \includegraphics[width=\textwidth,height=0.7\textheight,keepaspectratio]{figures/MultiAgentRAG_Architecture.png}
-    \caption{Domain-SpecificMulti-Agent RAG Architecture}
-    \label{fig:RAGArchitecture}
-\end{figure}
+    \begin{figure}[htbp]
+        \centering
+        \includegraphics[width=\textwidth,height=0.7\textheight,keepaspectratio]{figures/MultiAgentRAG_Architecture.png}
+        \caption{Domain-Specific Multi-Agent RAG Architecture}
+        \label{fig:RAGArchitecture}
+    \end{figure}
 
-\subsection{Indexing data from websites}
+\subsection{Knowledge Base Construction}
 
-    In the NIHR-RAG, the information extracted from websites undergoes a web-processing pipeline before becoming available to the Website Agent for information retrieval. The pipeline scrap, clean, chunk and index raw, relevant textual information from the websites for efficient retrieval. A crawler combines Playwright for asynchronous webpage navigation and dynamic content rendering with BeautifoulSoup for HTML parsing and content extraction, enabling the collection of textual information from websites, facilitating the extraction of information from Google Sites pages present in the NIHR website. A HTML Cleaner users BeautifoulSoup and heuristic rules to reduce the noise, removing irrelevant, hidden and repetitive webpage elements, strip presentation attributes, and extract meaningful textual content from heading, paragraphs and lists for subsequent chunking and embedding. Three chunking strategies, fixed, token, and semantic, are available to offer flexibility to process different information structures and to evaluate their impact on retrieval accuracy and context relevance. The chunks are then embedded using OpenAI text-embedding model to transform the chunks into high-dimensional numerical vectors to enable semantic similarity search and dense retrieval through ChromaDB vector store.
+    The NIHR-RAG retrieval capabilities are supported by a hybrid knowledge base integrating structured and unstructured sources of information. The structured information source comprises two databases, BPoR and CPMS. Both databases are built in SQLite and contain information from non-commercial studies extracted from the original source provided by NIHR Research Delivery Network Coordinating Centre (NIHR RDN CC), with the appropriate authorisation. The BPoR database is a denormalized dataset of unique 51660 trials extracted from the original BPoR database, recorded on the table StudyBPoR. It was compiled from publicly available data extracted from the original Be Part of Research system \parencite{nihr_bpor}. The CPMS database is a narrower-scope subset of the original source, limited to non-commercial studies from the NIHR Central Portfolio Management System (CPMS), restructured into separate tables. This includes: StudySpecialty, and StudySubspecialty that specify the target disease area of each study containing 58232 and 61023 records respectively, StudyParticipantActivity that captures the number of participants enrolled per study across specific reporting periods (typically monthly) containing 13,360,690 records, and StudyStatusHistory that keeps an audit trail of research study's operational lifecycle containing 121,994 records. All four tables are linked to the Study table that contains the list of 63777 non-commercial studies. 
+
+    The unstructured information comprises information extracted from relevant health and care research websites in the UK with 364 unique source documents and the total number of 5321  indexed chunks (averaging 72.83 tokens). It undergoes a web-processing pipeline before becoming available to the Website Agent for data retrieval. A crawler combines Playwright for asynchronous webpage navigation and dynamic content rendering with BeautifoulSoup for HTML parsing and content extraction, enabling the collection of textual information from websites, facilitating data extraction from Google Sites pages present in the NIHR website. The HTML Cleaner uses BeautifoulSoup and heuristic rules to reduce the noise, removing irrelevant, hidden and repetitive webpage elements, strip presentation attributes, and extract meaningful textual content from heading, paragraphs and lists for subsequent chunking in character-based chunking strategies. The chunks are then embedded using the OpenAI text-embedding model to transform the chunks into high-dimensional numerical vectors to enable semantic similarity search and dense retrieval through the ChromaDB vector store.
 
 \subsection{Semantic normalization}
 
-    Terminological ambiguity arises when an acronym or expression has multiple possible interpretations across different domains. For example, ICL may refer to Imperial College London in an organisational context or Intraocular Contact Lens in ophthalmology, while ICS may denote Integrated Care System in UK healthcare administration or inhaled corticosteroids in respiratory medicine. To address this challenge, the semantic normalization module identifies potentially ambiguous terminology through a predefined dictionary and uses contextual information to determine the most appropriate canonical representation. 
+    Natural language querying across heterogeneous structured and unstructured knowledge sources faces two core challenges: \textit{terminological ambiguity}, wherein acronyms or expressions admit multiple interpretations across domains, and the \textit{schema--semantics gap}, wherein logical schemas specify tables, attributes, and relationships without communicating their underlying business semantics or permitted values. To mitigate both issues, a semantic normalization module is incorporated into the proposed architecture to resolve ambiguous expressions and align user queries with domain-specific knowledge representations.
+    
+    The NIHR-RAG architecture incorporates the semantic normalization module in two levels to support information retrieval. At the first level, at the query-processing stage, the function Semantic Query Expander uses the domain terminology resource to perform query expansion while preserving the original wording and intended meaning of the user's query. The domain terminology consolidates organisational, research, clinical and project specific vocabulary into a common representation comprising canonical concepts, acronyms, linguistic variants, semantic domain, source provenance and ambiguity indicator. At the second level, the structured information retrieval incorporates dedicated domain specific semantic layers for both databases (CPMS and BPoR), providing representations of the database structures, attributes semantics, relationships, metrics and business rules that are dynamically accessed through the function Semantic Context Selector in two stages. The first stage, during pre-SQL semantic context selection, relevant semantic information is identified based on the user's question and canonical concepts extracted during the query-processing stage, providing question-specific guidance for Text-to-SQL generation. Following SQL execution, at the second stage, post-SQL semantic context selection incorporates the generated SQL to identify relevant database semantics and validation rules, supporting the Reflection Agent in assessing the semantic correctness of the query and the adequacy of the retrieved evidence. 
 
-    The NIHR-RAG architecture incorporates the semantic normalization module in two levels to support information retrieval. The first level, at the query-processing stage, the Semantic Query Expander uses the domain terminology resource to perform query expansion while preserving the original wording and intended meaning of the user's query. The domain terminology consolidates organisational, research, clinical and project specific vocabulary into a common representation comprising canonical concepts, acronyms, linguistic variants, semantic domain, source provenance and ambiguity indicator. In the second level,  structured information retrieval incorporates dedicated domain specific semantic layers for both databases, CPMS and BPoR, providing representations of the database structures, attributes semantics, relationships, metrics and business rules that are dynamically accessed through a Semantic Context Selector in two stages. During pre-SQL semantic context selection, relevant semantic information is identified based on the user's question and canonical concepts extracted during semantic normalisation, providing question-specific guidance for Text-to-SQL generation. Following SQL execution, post-SQL semantic context selection incorporates the generated SQL to identify relevant database semantics and validation rules, supporting the Reflection Agent in assessing the semantic correctness of the query and the adequacy of the retrieved evidence. 
-
-\subsection{Supervisor Agent}
-    The supervisor agent orchestrates the multi-agent RAG using Lang Graph \cite{LangGraph2026} to manage  the  interaction between the specialised agents, modelling the agent workflow with states and nodes connected by direct and conditional edges. It enables dynamic routing of queries to the most appropriate sources. Within the unstructured retrieval pathway, it coordinates the Website Agent and Reflection Agent, enabling query reformulation and repeated retrieval when the available evidence is insufficient, before invoking the Answer Agent.  Within the structured retrieval pathway, it coordinates pre-SQL and post-SQL dynamic semantic context selection, SQL generation, execution, semantic validation and corrective reflection. Across both pathways, the Supervisor Agent manages feedback loops, define the maximum number of corrective attempts, workflow termination and final answer delivery according to pathway-specific evidence assessment and validation criteria. It also preserves intermediate results and execution metadata to support traceability, evaluation and reproducibility.
+    The semantic normalization module is created based on original organisational documents with the appropriate approval. 
 
 \subsection{Hybrid retrieval}
 
-    The multi-agent RAG framework employs a hybrid retrieval approach that combines dense and sparse retrieval methods. The dense retrieval uses the Chroma vector embeddings to capture semantic similarity between queries and extracted information, but can miss piece of information that contain exact query terms but lack overall semantic similarity. This can represent a critical weakness: recall, that measures the fraction of relevant information retrieved in the top-k results \cite{Weinberg2026}. The sparse method BM25 provides a lexical relevance score capturing exact terminology. This combination allows the system to effectively retrieve relevant information from both structured and unstructured sources. However, the two retrieval methods produce relevant scores on different numerical scales, which can lead to bias in the final ranking. 
+    The NIHR-RAG employs a hybrid retrieval approach combining dense and sparse methods to extract relevant context from unstructured sources. Dense retrieval indexes 1,536-dimensional OpenAI text-embedding-3-small embeddings in Chroma using cosine similarity (\texttt{ef\_search}=100, \texttt{max\_neighbors}=16) to capture semantic relevance, but can miss passages containing exact domain terms (e.g., trial identifiers or acronyms) that lack broad semantic overlap, reducing recall, which measures the fraction of relevant information retrieved in the top-$k$ results \parencite{Weinberg2026}. Sparse BM25, using lowercase-tokenized BM25Okapi ($k_1 = 1.5$, $b = 0.75$, $\epsilon = 0.25$), complements this by capturing exact lexical matches. 
 
-    To address this issue, min-max normalization is applied to the retrieval scores from both dense and sparse methods, transforming them to a common range of \([0,1]\). This ensures the scores to be comparable and prevents any single retrieval method from disproportionately influencing the final ranking.
+    To combine both rankings without scale bias, scores from each method are mapped to a common $[0, 1]$ range via min-max normalization (assigning $1$ when minimum and maximum scores are equal to avoid division by zero) before applying weighted score fusion. 
 
-    Following the normalization, a weighted score fusion mechanism combines dense vector similarity and sparse BM25 retrieval scores to produce a final ranking of retrieved chunks. The  optimal fusion weights was defined by testing eleven configurations evaluating 75 questions automatically generated from chunks selected ramdomly using LangChain and OpenAI. Each generated question was manually reviewed to ensure its relevance and suitability for evaluation. The relevance of the retrieved chunks was assessed using LLM-as-a-Judge - OpenAI's GPT-4.1-mini to assign relevance scores based on the relationship between each question and its retrieved chunks. The following relevance scale was adopted: 0 (irrelevant), 1 (partially relevant), and 2 (highly relevant). In total, 388 unique question–-chunk pairs were evaluated, and the results were used to calculate Precision@3 and normalised Discounted Cumulative Gain (nDCG@3) across the eleven fusion configurations.
-    
-    An evaluation on the retrieval performance was conducted with 59 natural language questions, and for each questions 20 candidate chunks were retrieved for each dense and sparse retrievers independently. Cosine distances from dense retriever were transformed into relevance scores, and both dense and BM25 scores were normalised using min--max normalization be applying weighted fusion. Eleven combination of dense weight ($\alpha$) and sparse weights ($\beta$) were evaluated, including dense--only and sparse--only baselines, subject to $\alpha + \beta = 1$. A LLM-based relevance evaluator assessed the three highest--ranked chunks for each configuration. Retrieval performance was measured using Precision@3, Normalised Discounted Cumulative Gain (nDCG@3), Mean Reciprocal Rank (MRR@3) and Mean Relevance@3. Given the importance of both graded relevance and ranking position, nDCG@3 was selected as the primary optimisation metric. The results show that the hybrid configuration with of $\alpha = 0.6$ and $\beta = 0.4$ achieved the highest mean nDCG@3 of 0.8143, presenting relative improvements of 6.24\% over dense-only retrieval and 13.40\% over sparse-only retrieval. The selected hybrid configuration also demonstrated comparable ranking effectiveness, achieving an nDCG@3 of 0.8579. Given the marginal difference in nDCG@3 between these configurations. Consequently, the weighting of $\alpha=0.6$ and $\beta=0.4$ was selected for the proposed architecture, as it achieved the highest observed ranking effectiveness while preserving a greater contribution from sparse retrieval. However, the statistical superiority of the selected configuration over alternative configurations was not established.
-    
-The final retrieval score is calculated using the best dense and sparse weights as follows:
+    Fusion weights were optimized on 75 manually reviewed questions, using OpenAI's GPT-4.1-mini as an LLM-as-a-Judge to assign graded relevance scores across 388 unique question--chunk pairs. Eleven combinations of dense ($\alpha$) and sparse ($\beta$) weights were tested, including dense-only and sparse-only baselines, subject to $\alpha + \beta = 1$. The hybrid configuration of $\alpha = 0.6$ and $\beta = 0.4$ achieved the highest mean nDCG@3 ($0.8143$), outperforming dense-only and sparse-only baselines by $6.24\%$ and $13.40\%$, respectively, and was therefore selected to balance semantic matching with a substantial lexical contribution. And the final retrieval score is calculated using the best dense and sparse weights as follows:
+
     \begin{equation}
     S_{\text{hybrid}} = \alpha S_{\text{dense}} + \beta S_{\text{BM25}}
     \label{eq:hybrid_score}
     \end{equation}
 
-\iffalse
+\subsection{Agents}
+    A multi-agent approach was adopted given the heterogeneous nature of the knowledge base and the different processing requirements associated with structured and unstructured data. Despite their functional specialisation, all LLM-driven agents share a common model configuration, using \texttt{gpt-4o-mini} with \texttt{temperature}=0. This configuration was selected because the tasks performed by the agents prioritise factual accuracy, syntactic precision and consistency over creative generation. Reducing sampling variability supports reproducibility and enables a more controlled assessment of individual architectural contributions.
 
-\clearpage
-\begingroup
-\setlength{\tabcolsep}{3pt}
-
-
-\arrayrulecolor{gray!70}
-\setlength{\arrayrulewidth}{0.6pt}
-\renewcommand{\arraystretch}{1.5}
-\begin{xltabular}{\textwidth}{
-    |>{\centering\arraybackslash}X
-    |>{\centering\arraybackslash}X
-    |>{\centering\arraybackslash}X
-    |>{\centering\arraybackslash}X
-    |>{\centering\arraybackslash}X|
-}
-
-\caption{Top-3 Retrieval Performance Across Dense--Sparse Fusion Weights}
-\label{tab:retrieval_comparison}\\
-\hline
-
-\rowcolor{gray!20}
-\textbf{$\alpha$} &
-\textbf{$\beta$} &
-\textbf{Precision@3} &
-\textbf{nDCG@3} &
-\textbf{Mean Relevance@3} \\ 
-\hline
-\endfirsthead
+\subsubsection{Supervisor Agent}
+\mbox{}\\
+    The supervisor agent constitutes the central orchestration component of the proposed multi-agent RAG architecture. It orchestrates the specialised agents using Lang Graph \parencite{LangGraph2026} for modelling the agent workflow with states and nodes connected by direct and conditional edges. Upon receiving a question and associated semantic normalization results, it enables a LLM-based dynamic routing to the most appropriate retrieval pathway. Within the unstructured retrieval pathway, it coordinates the Website Agent and Reflection Agent.
+    \iffalse enabling query reformulation and repeated retrieval when the available evidence is insufficient, before invoking the Answer Agent.  \fi
 
 
-1.0 & 0.0 & 0.3220 & \textbf{0.7674} & \textbf{1.0169} \\
-0.9 & 0.1 & 0.3446 & 0.7886 & 1.0508 \\
-0.8 & 0.2 & 0.3503 & 0.8015 & 1.0734 \\
-0.7 & 0.3 & 0.3616 & 0.8143 & 1.0847 \\
-0.6 & 0.4 & 0.3729 & 0.8153 & 1.0678 \\
-0.5 & 0.5 & 0.3785 & 0.7984 & 1.0621 \\
-0.4 & 0.6 & 0.3785 & 0.7633 & 1.0508 \\
-0.3 & 0.7 & 0.3503 & 0.7343 & 0.9944 \\
-0.2 & 0.8 & 0.3390 & 0.7260 & 0.9718 \\
-0.1 & 0.9 & 0.3446 & 0.7227 & 0.9661 \\
-0.0 & 1.0 & 0.3333 & 0.7190 & 0.9605 \\
-\hline
-\end{xltabular}   
-\FloatBarrier
+    Within the structured retrieval pathway, it implements a structured retrieval workflow that combines semantic contextualisation, SQL execution, intent identification, reflection and corrective execution. On the pre-SQL semantic context selection, it retrieves relevant information from the corresponding database semantic layer considering the original question, canonical concepts, database-specific terminology, and for CPMS, the identified question intent context, passing the result to the SQL agent for SQL generation.  On the pos-SQL semantic contextualisation, the agent dynamically selects semantic context again, incorporating the generated SQL, passing the result to the Reflection agent to support the assessment of the generated query.
+    \iffalse  An evidence representation from the accepted SQL is constructed containing database name, executed SQL statements and returned results. 
+    The Reflection agent is then provided with the information to assess the evidence acquisition and answer interpretation. A strict answer publication policy is implemented to provide the result of: SQL executed, context graded, acceptance conditions satisfied and the outcome. \fi It implements a conservative publication strategy intended to reduce the presentation of unsupported structured information. 
 
-\fi
+\subsubsection{Website Agent}
+\mbox{}\\
+    The Website Agent is responsible for retrieving unstructured information from the indexed website corpus using the hybrid retrieval mechanism that combines dense semantic and sparse lexical retrieval. The agent applies the domain-specific query expansion, subsequently passing the expanded query to the hybrid retrieval  which combines semantic and lexical retrieval through weighted score fusion to find the matching documents. Following retrieval, it formats the retrieved content  preserving individual document boundaries and retrieval order, while associated metadata supports source provenance and traceability. The Website Agent returns the retrieved context to the Supervisor Agent for assessment by the Reflection Agent and subsequent answer generation.    
 
-\subsection{Website Agent}
-    The Website Agent is responsible for retrieving unstructured information from the indexed website corpus using the hybrid retrieval mechanism that combines dense semantic and sparse lexical retrieval. The agent formats the retrieved content into individually labelled evidence blocks and provides access to the associated source metadata, supporting evidence traceability and source attribution. The Website Agent returns the retrieved context to the Supervisor Agent for assessment by the Reflection Agent.    
+\subsubsection{SQL Agent}
+\mbox{}\\
+    The BPoR and CPMS SQL agents translate natural language questions into SQL queries (Text-to-SQL) to retrieve structured records and synthesize candidate answers grounded in the returned data. Implemented using LangChain's SQL agent, they operate independently across their respective SQLite databases via read-only SQLAlchemy connections preventing data modification, while Pydantic enforces schema-based configuration and output validation to ensure operational consistency. Each agent incorporates its database-specific semantic layer and domain instructions into its system prompt, complemented by dynamically selected, question-specific semantic context from the Supervisor Agent. 
+    \iffalse To enable iterative refinement, the agents further accept corrective feedback from the Reflection Agent routed through the Supervisor Agent, returning the generated SQL, database results, candidate answers, and structured execution history for subsequent semantic validation and evidence assessment---thereby distinguishing syntactic SQL execution from verified answer correctness.\fi
 
-\subsection{SQL Agent}
-    The BPoR and CPMS SQL agents are responsible for retrieving information from structured data. Implemented using Lang Chain and LLM GPT-4o-mini, and operating independently on their respective SQLite databases through read-only connections. Each agent incorporates its database-specific semantic layer and interpretation rules into the system prompt, complemented by dynamically selected, question-specific semantic context provided by the Supervisor Agent. They translate natural language questions into SQL queries (Text-to-SQL) and produce candidate answers grounded in the retrieved data while accepting corrective feedback from the Reflection Agent through the Supervisor Agent. The generated SQL, database results, candidate answers and structured execution history are returned for subsequent semantic validation and evidence assessment. This ensures that successful SQL execution is distinguished from independently verified answer correctness.
 
 \subsubsection{Reflection Agent}
-    The Reflection agent is responsible for evaluating evidence sufficiency, semantic correctness, and answer faithfulness across both structured and unstructured retrieval pathways. Within the unstructured pathway, the agent assesses the relevance and completeness of the retrieved context, and supports intent-preserving query reformulation when the evidence is not sufficient.  
-    Within the structured retrieval pathway, it combines SQL semantic validation with LLM-based semantic evaluation. It extracts database, table, metric, and column-level rules from the semantic layer and evaluates their applicability against the question intent. The agent verify structural SQL properties while passing rules that require contextual interpretation or complex queries to the LLM to evaluate independently. The LLM component evaluates the alignment across the query, generate SQL, execution rules, semantic definitions, and response providing evidence relevance, business concept alignment, entity granularity, aggregation correctness, temporal accuracy, mandatory rule compliance, evidence completeness, and answer faithfulness.
-    The agent combine the validations and assign evidence sufficiency grades (FULL, PARTIAL, and NONE), informing the Supervisor Agent decisions regarding the iterative retrieval, SQL regeneration, response refinement, and final answer delivery, enhancing the overall reliability and semantic precision.
+\mbox{}\\
+    The Reflection Agent is responsible to evaluate evidence sufficiency, semantic correctness, and answer faithfulness across both retrieval pathways. In the unstructured pathway, it assesses context relevance and completeness, triggering intent-preserving query reformulation when evidence is insufficient.
 
-\subsection{Answer Agent}
-    The Answer agent is responsible for generating the grounded final response using GPT-4o-mini. It receives the user's question, the retrieve context, and the evidence sufficiency grade assigned by the Reflection Agent, adapting its response to the available evidence. It provides a direct answer when the context grade is FULL, presents the findings while noting evidence limitations when the context grade is PARTIAL, and reports a lack of sufficient information when grade is NONE.
-    The agent is instructed to preserve the user's original intent, rely strictly on the supplied context, and avoid unsupported claims to minimise hallucinations. It contains a self-reflection mechanism, consisting of generation, critique, and revision, evaluates responses for correctness, faithfulness, clarity, and conciseness. Additionally, the agent supports systematic evaluation by generating structured records containing the question, generated response, retrieved context, and assigned sufficiency grade.
-    
-\section{Evaluation}
+    In the structured pathway, the agent pairs deterministic rule checks with LLM-based semantic evaluation. It extracts database, table, metric, and column-level rules from the semantic layer and evaluates their applicability to question intent. Using \texttt{SQLGlot} for Abstract Syntax Tree (AST)-based SQL analysis, it deterministically verifies structural properties and semantic rules. The agent also supports structural SQL evaluation during experiments, while delegating context-dependent rules to an independent LLM evaluator. This LLM assesses alignment across the query, generated SQL, execution results, semantic definitions, and candidate response across eight dimensions: evidence relevance, business concept alignment, entity granularity, aggregation correctness, temporal accuracy, mandatory rule compliance, evidence completeness, and answer faithfulness.
 
-\iffalse
-To assess the effectiveness of the NIHR-RAG framework, an evaluation methodology is designed to measure the system accuracy accross several stages: semantic normalization, structured and unstructured information retrieval, semantic context retrieval, reflexive validation, and final response generation. For structured data, the evaluation also incorporte SQL generation and execution accuracy. The evaluation of structured retrieval follows the rationale-based, execution-grounded verification protocol adopted by \cite{kazazi2026multiagent} and domain-specific benchmark evaluation approach presented in \cite{hepatology2026text2sql}, with a benchmark of 30 questions manually constructed in natural language per each database, BPoR and CPMS, as proposed. This set of questions is created to be directly related to the UK health and care research domain. Reference SQL queries, expected execution results, business interpretation, and applicable domain-specif business rules are established independently of the system-generated responses. 
+    Finally, the agent synthesizes these checks into an evidence sufficiency grade (\texttt{FULL}, \texttt{PARTIAL}, or \texttt{NONE}) to guide Supervisor Agent decisions on iterative retrieval, SQL regeneration, response refinement, or final answer delivery.
 
-A manual approach grounded by predefined, execution-grounded verification criteria is adopted intead of exact SQL string matching, which accomodates the existence of multiple valid SQL formulations using the following criteria: prompt interpretation accuracy, SQL semantic accuracy, SQL execution success, output validity, and final answer accuracy. 
+\subsubsection{Answer Agent}
+\mbox{}\\
+    The Answer Agent is responsible for generating the final response based on the retrieved evidence. It receives the user's question, the context retrieved from structured and/or unstructured knowledge sources, and the evidence sufficiency grade assigned by the Reflection Agent. It adapts its response according to the available evidence, providing a direct answer when the grade is FULL, presenting the available information while acknowledging its limitations when the grade is PARTIAL, and reporting insufficient information when the grade is NONE.
 
-The contribution of the Semantic normalization Module is assessed through its ability to identify canonical domain concepts, resolve terminology variants and acronyms, preserve named entities while maintain the original query intent. 
+    The agent is instructed to preserve the user's original intent, assess whether the retrieved context is sufficient to answer the question, and rely only on the supplied evidence to minimise hallucinations. It also includes a self-reflection mechanism consisting of three stages: generation, critique and revision. The critique assesses the initial response for correctness, faithfulness to the retrieved context, clarity and conciseness. The revision  improve the response, remove unsupported claims and highlight information that cannot be confirmed.
 
-%The Semantic Context Selector is evaluated using precision, recall, and F1-score to determine its effectiveness in retrieving relevant database tables, columns, metrics, relationships, and business rules. 
+    Additionally, the agent supports systematic evaluation by creating structured records containing the user's question, generated response, retrieved contexts and assigned evidence sufficiency grade.
+ 
+\section{Experiment Results}
 
-The Reflection Agent is evaluated throught the comparison of the outputs before and after reflective validation and corrective intervention to determine whether reflection improves answer correcness, preserves valid responses, or introduces additional errors.
+To assess how effectively the NIHR-RAG framework addresses the retrieval and Text-to-SQL limitations of standard LLMs across the UK health and care research lifecycle, this section evaluates system performance across the four research questions (RQs) outlined in the Introduction.  
+A statistical analysis was performed to define the most appropriate chunking strategy. It compared character-based, token-based and embedding-based semantic chunking across 59 questions. Although semantic chunking achieved the highest nDCG@3 (0.6244), MRR@3 (0.6412) and mean relevance@3 (0.5028), character-based chunking with a chunk size of 500 characters and an overlap of 100 characters achieved the highest Precision@3 (0.3164) and was selected as a pragmatic balance between retrieval effectiveness, computational efficiency and implementation simplicity.
 
-For unstructured information retrieval, the evaluation was executed using  Retrieval-Augmented Generation Assessment (RAGAS) framework for both benchmark generation and performance assessment. 59 questions were generated from the document corpus extracted from the related websites and categorised into: Exact Match, Semantic, Domain-Specific, and Procedural, to assess the system ability to retrieve factual information, interpret semantically related concepts, and understand domain-specific terminology. The performance is assessed using six RAGAS metrics: Faithfulness, Answer Relevancy, Context Recall, Context Precision, Answer Correctness, and Answer Similarity. To complement the automated evaluation and strengthen its reliability, relevance scores were manually assigned to provide additional human-validated evidence for assessing retrieval effectiveness. 
+\mbox{}\\
+\textbf{RQ1: Hybrid information retrieval} supported chunking strategy selection and fusion weight optimisation, comparing hybrid and individual retrieval approaches using paired Wilcoxon signed-rank tests with 95\% paired percentile bootstrap confidence intervals.
 
+Figure~\ref{fig:rq1_retrieval_effectiveness} compares dense, sparse and hybrid retrieval across four evaluation metrics (a) and examines the effect of fusion weights on retrieval effectiveness (b). Hybrid retrieval outperformed both approaches, achieving an nDCG@3 of 0.7962, compared with 0.7406 for dense and 0.7136 for sparse retrieval. Precision@3 also improved to 0.3842, compared with 0.3220 and 0.3390, respectively. The fusion weight analysis identified the 0.6/0.4 configuration to achieve the highest nDCG@3 under both relevance assessment approaches. These findings demonstrate the benefits of combining semantic and lexical retrieval and highlight the importance of balancing their contributions within the evaluated domain-specific corpus.
 
-Metrics: Move these to the methods.
-\fi
+\definecolor{denseblue}{HTML}{6486AD}
+\definecolor{bm25orange}{HTML}{D5A35D}
+\definecolor{hybridgreen}{HTML}{438C79}
 
-RQ1: Precision@3, nDCG@3, MRR@3 and mean relevance@3. Also cover the dense, BM25 and hybrid comparison and the fusion weights.
-
-Although the 0.6/0.4 configuration achieves the highest nDCG@3, it does not achieve the highest value for every metric across the 11 configurations.
-
-Figure~\ref{fig:rq1_retrieval_comparison} demonstrates that hybrid retrieval with fusion weights of 0.6 and 0.4 outperformed both dense and BM25 retrieval across all four evaluated metrics. Although this configuration achieved the highest nDCG@3 among the 11 fusion weight configurations, it did not maximise every evaluation metric, indicating metric-dependent trade-offs in fusion weight selection.
-
-
-\definecolor{denseblue}{HTML}{6487B6}
-\definecolor{bm25amber}{HTML}{D5A04C}
-\definecolor{hybridgreen}{HTML}{28856A}
-
-\begin{figure}[!htbp]
+\begin{figure}[htbp]
 \centering
+
+% ==================================================
+% (a) Retrieval effectiveness
+% ==================================================
+
+\begin{minipage}[t]{0.48\linewidth}
+\centering
+\vspace{0pt}
+
+\resizebox{\linewidth}{!}{%
 \begin{tikzpicture}
 \begin{axis}[
     ybar,
-    bar width=10pt,
-    width=0.95\linewidth,
-    height=4.5cm,
+    width=8.5cm,
+    height=3.2cm,
+    /pgf/bar width=11pt,
     ymin=0,
     ymax=1,
-    ylabel={Metric score},
-    symbolic x coords={
-        P@3,
-        nDCG@3,
-        MRR@3,
-        Norm. MR@3
-    },
+    symbolic x coords={P@3,nDCG@3,MRR@3,MR@3},
     xtick=data,
-    xticklabels={
-        P@3,
-        nDCG@3,
-        MRR@3,
-        MR@3
-    },
+    ytick={0,0.25,0.5,0.75,1},
     enlarge x limits=0.18,
-    ytick={0,0.2,0.4,0.6,0.8,1.0},
+    tick label style={font=\scriptsize},
+    axis x line*=bottom,
+    axis y line*=left,
+    tick style={draw=none},
     ymajorgrids=true,
     grid style={gray!20},
-    axis line style={gray!60},
-    tick label style={font=\scriptsize},
-    label style={font=\scriptsize},
-    nodes near coords,
-    nodes near coords align={vertical},
-    every node near coord/.append style={
-        font=\tiny,
-        /pgf/number format/fixed,
-        /pgf/number format/fixed zerofill,
-        /pgf/number format/precision=3
-    },
     legend style={
-        at={(0.5,-0.18)},
-        anchor=north,
+        at={(0.98,0.98)},
+        anchor=north east,
         legend columns=3,
         draw=none,
-        font=\scriptsize
+        fill=none,
+        font=\tiny,
+        inner sep=1pt,
+        column sep=2pt
     }
 ]
 
@@ -404,21 +390,21 @@ Figure~\ref{fig:rq1_retrieval_comparison} demonstrates that hybrid retrieval wit
     fill=denseblue,
     draw=none
 ] coordinates {
-    (P@3,0.299435)
-    (nDCG@3,0.766788)
-    (MRR@3,0.553672)
-    (Norm. MR@3,0.497175)
+    (P@3,0.3220)
+    (nDCG@3,0.7406)
+    (MRR@3,0.5650)
+    (MR@3,0.5141)
 };
 
 % BM25 retrieval
 \addplot[
-    fill=bm25amber,
+    fill=bm25orange,
     draw=none
 ] coordinates {
-    (P@3,0.327684)
-    (nDCG@3,0.723895)
-    (MRR@3,0.593220)
-    (Norm. MR@3,0.477401)
+    (P@3,0.3390)
+    (nDCG@3,0.7136)
+    (MRR@3,0.6102)
+    (MR@3,0.4915)
 };
 
 % Hybrid retrieval
@@ -426,492 +412,679 @@ Figure~\ref{fig:rq1_retrieval_comparison} demonstrates that hybrid retrieval wit
     fill=hybridgreen,
     draw=none
 ] coordinates {
-    (P@3,0.350282)
-    (nDCG@3,0.815535)
-    (MRR@3,0.610169)
-    (Norm. MR@3,0.522599)
+    (P@3,0.3842)
+    (nDCG@3,0.7962)
+    (MRR@3,0.6243)
+    (MR@3,0.5480)
 };
 
-\legend{Dense,BM25,Hybrid (0.6/0.4)}
+\legend{Dense,BM25,Hybrid}
 
 \end{axis}
-\end{tikzpicture}
+\end{tikzpicture}%
+}
 
-\caption{Dense, BM25 and hybrid (0.6/0.4) retrieval performance across 59 questions using reassessed relevance judgements.}
+\par
+{\scriptsize (a) Retrieval effectiveness.}
 
-\label{fig:rq1_retrieval_comparison}
+\end{minipage}%
+\hfill%
+% ==================================================
+% (b) Fusion weight sensitivity
+% ==================================================
+\begin{minipage}[t]{0.48\linewidth}
+\centering
+\vspace{0pt}
+
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}
+\begin{axis}[
+    width=8.5cm,
+    height=3.2cm,
+    xmin=-0.05,
+    xmax=1.05,
+    ymin=0.65,
+    ymax=0.85,
+    xlabel={Dense weight ($\alpha$)},
+    ylabel={nDCG@3},
+    xtick={0,0.2,0.4,0.6,0.8,1},
+    ytick={0.65,0.70,0.75,0.80,0.85},
+    tick label style={font=\scriptsize},
+    label style={font=\scriptsize},
+    xlabel style={yshift=3pt},
+    ylabel style={yshift=-3pt},
+    axis x line*=bottom,
+    axis y line*=left,
+    tick style={draw=none},
+    ymajorgrids=true,
+    grid style={gray!20},
+    clip=false
+]
+
+% Vertical reference line for selected weight
+\addplot[
+    hybridgreen!50,
+    dashed,
+    thin,
+    forget plot
+] coordinates {
+    (0.6,0.65)
+    (0.6,0.85)
+};
+
+% Fusion weight results with connected dots
+\addplot[
+    hybridgreen,
+    thick,
+    mark=*,
+    mark size=2pt
+] coordinates {
+    (0.0,0.7136)
+    (0.6,0.7962)
+    (1.0,0.7406)
+};
+
+% Value labels
+\node[
+    font=\tiny,
+    anchor=south west
+] at (axis cs:0,0.7136)
+    {0.7136};
+
+\node[
+    font=\tiny\bfseries,
+    anchor=south
+] at (axis cs:0.6,0.7962)
+    {0.7962};
+
+\node[
+    font=\tiny,
+    anchor=south east
+] at (axis cs:1,0.7406)
+    {0.7406};
+
+\end{axis}
+\end{tikzpicture}%
+}
+
+\par
+{\scriptsize (b) Fusion weight sensitivity.}
+
+\end{minipage}
+
+% ==================================================
+% Main figure caption
+% ==================================================
+
+\vspace{-3pt}
+
+\caption{Retrieval effectiveness and fusion weight
+sensitivity ($\beta=1-\alpha$).}
+\label{fig:rq1_retrieval_effectiveness}
+
+\end{figure}
+
+\mbox{}\\
+\textbf{RQ2: Domain-specific normalization} refined domain terminology and semantic normalization, assessing their impact on query interpretation, retrieval effectiveness and SQL accuracy. Statistical significance was assessed using paired Wilcoxon signed-rank tests for retrieval and Cochran's Q and pairwise exact McNemar tests for SQL accuracy, with 95\% paired bootstrap confidence intervals.
+
+Figure~\ref{fig:RQ2_semantic_normalisation} illustrates the impact of semantic normalization across structured and unstructured retrieval. While E3a improvef P@3, nDCG@3 and MR@3, E3b deteriorated across all retrieval metrics, potentially due to query expansion altering the original semantic focus. Combined terminology increased BPoR execution accuracy from 40.00\% to 46.67\% but reduced CPMS accuracy from 26.67\% to 23.33\%. Overall SQL accuracy increased marginally from 33.33\% to 35.00\%, suggesting that the effectiveness of semantic normalization depends on query  characteristics and information sources.
+
+\definecolor{rqblue}{HTML}{6486B1}
+\definecolor{rqgreen}{HTML}{287E68}
+
+
+\begin{figure}[htbp]
+\centering
+
+% Expand horizontally without changing height
+\makebox[\textwidth][c]{%
+\begin{tikzpicture}
+
+\begin{groupplot}[
+    group style={
+        group size=3 by 1,
+        horizontal sep=0.45cm,
+        ylabels at=edge left,
+        yticklabels at=edge left
+    },
+    width=0.39\textwidth,
+    height=4.3cm,
+    scale only axis=false,
+    ybar=3pt,
+    /tikz/bar width=6pt,
+    ymin=0,
+    ymax=1.08,
+    ytick={0,0.25,0.5,0.75,1},
+    enlarge x limits=0.18,
+    ylabel={Score / Accuracy},
+    ylabel style={font=\scriptsize},
+    xticklabel style={font=\fontsize{4}{5}\selectfont},
+    yticklabel style={font=\tiny},
+    title style={font=\scriptsize\bfseries},
+    xtick=data,
+    axis line style={gray!70},
+    ymajorgrids=true,
+    grid style={gray!20},
+    nodes near coords,
+    nodes near coords style={
+        font={\fontsize{3}{4}\selectfont},
+        /pgf/number format/fixed,
+        /pgf/number format/fixed zerofill,
+        /pgf/number format/precision=2
+    },
+    legend style={
+        at={(0.5,-0.20)},
+        anchor=north,
+        legend columns=2,
+        font=\scriptsize,
+        draw=none,
+        column sep=4pt
+    },
+    legend image code/.code={
+        \draw[#1] (0cm,-0.08cm)
+        rectangle (0.22cm,0.08cm);
+    }
+]
+
+% =====================================
+% E3a: Unstructured retrieval
+% =====================================
+
+\nextgroupplot[
+    title={E3a ($n=59$)},
+    symbolic x coords={P@3,nDCG@3,MRR@3,MR@3}
+]
+
+\addplot[
+    fill=rqblue,
+    draw=none,
+    nodes near coords style={text=rqblue}
+]
+coordinates {
+    (P@3,0.384)
+    (nDCG@3,0.778)
+    (MRR@3,0.624)
+    (MR@3,0.548)
+};
+
+\addplot[
+    fill=rqgreen,
+    draw=none,
+    nodes near coords style={text=rqgreen}
+]
+coordinates {
+    (P@3,0.407)
+    (nDCG@3,0.813)
+    (MRR@3,0.622)
+    (MR@3,0.576)
+};
+
+% =====================================
+% E3b: Unstructured retrieval
+% =====================================
+
+\nextgroupplot[
+    title={E3b ($n=60$)},
+    symbolic x coords={P@3,nDCG@3,MRR@3,MR@3}
+]
+
+\addplot[
+    fill=rqblue,
+    draw=none,
+    nodes near coords style={text=rqblue}
+]
+coordinates {
+    (P@3,0.461)
+    (nDCG@3,0.901)
+    (MRR@3,0.733)
+    (MR@3,0.656)
+};
+
+\addplot[
+    fill=rqgreen,
+    draw=none,
+    nodes near coords style={text=rqgreen}
+]
+coordinates {
+    (P@3,0.422)
+    (nDCG@3,0.838)
+    (MRR@3,0.675)
+    (MR@3,0.608)
+};
+
+% =====================================
+% SQL semantic normalisation
+% =====================================
+
+\nextgroupplot[
+    title={SQL ($n=60$)},
+    symbolic x coords={S0,S1,S2,S3}
+]
+
+\addplot[
+    fill=rqblue,
+    draw=none,
+    nodes near coords style={text=rqblue}
+]
+coordinates {
+    (S0,0.266667)
+    (S1,0.266667)
+    (S2,0.233333)
+    (S3,0.233333)
+};
+
+\addplot[
+    fill=rqgreen,
+    draw=none,
+    nodes near coords style={text=rqgreen}
+]
+coordinates {
+    (S0,0.400000)
+    (S1,0.400000)
+    (S2,0.433333)
+    (S3,0.466667)
+};
+
+\legend{CPMS,BPoR}
+
+\end{groupplot}
+
+% Shared legend for E3a and E3b
+\node[
+    anchor=north,
+    font=\scriptsize
+] at (
+    $(group c1r1.south west)!
+    0.5!(group c2r1.south east)
+    +(0,-0.55cm)$
+) {
+    \tikz\fill[rqblue] (0,0) rectangle (0.22,0.12);
+    Before normalisation
+    \quad
+    \tikz\fill[rqgreen] (0,0) rectangle (0.22,0.12);
+    After normalisation
+};
+
+\end{tikzpicture}%
+}
+
+\caption{Semantic normalization effects on document
+retrieval and pre-reflection SQL accuracy.}
+
+\label{fig:RQ2_semantic_normalisation}
 \end{figure}
 
 
 
-RQ2: retrieval effectiveness before and after normalization, terminology coverage, and query interpretation accuracy.
-
-Figure~\ref{fig:rq2_retrieval_effectiveness} illustrates
-the impact of semantic normalisation on retrieval
-effectiveness across experiments E3a and E3b using
-human-adjusted relevance judgements. In E3a, semantic
-normalisation improved Precision@3, nDCG@3 and mean
-relevance@3 by 5.88\%, 4.43\% and 5.15\%, respectively,
-while MRR@3 exhibited a marginal reduction of 0.45\%.
-Conversely, E3b demonstrated a deterioration across
-all four evaluation metrics, with relative reductions
-ranging from 7.00\% to 8.43\%. These contrasting
-results suggest that the effectiveness of semantic
-normalisation may depend on query characteristics
-and its interaction with the underlying retrieval
-mechanisms, rather than providing a consistent
-improvement in retrieval performance.
-
-\definecolor{baselineblue}{HTML}{6487B6}
-\definecolor{normalisedgreen}{HTML}{28856A}
-\definecolor{improvement}{HTML}{28856A}
-\definecolor{deterioration}{HTML}{C45959}
 
 
+\mbox{}\\
+The \textbf{RQ3: Semantic layers and Text-to-SQL} evaluation refined database semantic enrichment and business rules, assessing SQL execution accuracy against ground-truth SQL provided by the NIHR Data \& Analytics Senior Manager. Differences between semantic-layer configurations were assessed using the exact McNemar test with 95\% paired bootstrap confidence intervals.         
+Figure \ref{fig:semantic_layer_impact} demonstrates that database semantic enrichment significantly improved Text-to-SQL execution accuracy from 15.00\% to 36.67\% ($p<0.001$), corresponding to an improvement of 21.67 percentage points (95\% CI [11.67, 31.67]). BPoR exhibits  a larger observed improvement than CPMS. Across query complexity levels, simple queries benefited most (+35 pp), followed by medium and complex queries (+15 pp each). However, the relatively low accuracy achieved for complex queries indicates that explicit domain knowledge remains insufficient to address advanced SQL reasoning and query composition challenges.
 
-\begin{figure}[!htbp]
+\definecolor{schemaonly}{HTML}{94A3B8}
+\definecolor{semanticenriched}{HTML}{287D8E}
+
+\begin{figure}[htbp]
 \centering
 
-\resizebox{\linewidth}{!}{%
 \begin{tikzpicture}
 
 \begin{groupplot}[
     group style={
         group size=2 by 1,
-        horizontal sep=0.8cm,
+        horizontal sep=0.5cm,
         ylabels at=edge left,
         yticklabels at=edge left
     },
     ybar,
-    width=8cm,
-    height=5cm,
+    /pgf/bar width=12pt,
+    width=0.43\linewidth,
+    height=2cm,
     scale only axis,
     ymin=0,
-    ymax=1.18,
-    ylabel={Metric score},
-    symbolic x coords={
-        P@3,
-        nDCG@3,
-        MRR@3,
-        MR@3
+    ymax=90,
+    ytick={0,40,80},
+    enlarge x limits=0.25,
+    axis x line*=bottom,
+    axis y line*=left,
+    tick style={draw=none},
+    tick label style={font=\scriptsize},
+    label style={font=\scriptsize},
+    title style={
+        font=\scriptsize\bfseries,
+        yshift=-2pt
     },
-    xtick=data,
-    enlarge x limits=0.22,
-    ytick={0,0.2,0.4,0.6,0.8,1.0},
     ymajorgrids=true,
     grid style={gray!20},
-    axis line style={gray!60},
-    tick label style={font=\footnotesize},
-    label style={font=\footnotesize},
-    title style={font=\small\bfseries},
-    nodes near coords,
-    nodes near coords align={vertical},
+    nodes near coords={
+        \pgfmathprintnumber[
+            fixed,
+            precision=1
+        ]{\pgfplotspointmeta}
+    },
     every node near coord/.append style={
-        font=\scriptsize,
-        rotate=90,
-        anchor=west,
-        /pgf/number format/fixed,
-        /pgf/number format/fixed zerofill,
-        /pgf/number format/precision=3
+        font=\tiny,
+        anchor=south,
+        inner sep=0.5pt
     },
     clip=false
 ]
 
-% ==========================================
-% E3a: 59 evaluation questions
-% ==========================================
+% ==================================================
+% (a) Overall and database-level accuracy
+% ==================================================
 
 \nextgroupplot[
-    title={E3a ($n=59$)}
+    title={(a) Overall and database},
+    ylabel={Accuracy (\%)},
+    symbolic x coords={Overall,CPMS,BPoR},
+    xtick=data
 ]
 
-% Before normalisation
+% L0: Schema-only
 \addplot+[
-    ybar,
-    bar shift=-8pt,
-    /pgf/bar width=14pt,
-    fill=baselineblue,
+    fill=schemaonly,
     draw=none
 ] coordinates {
-    (P@3,0.3842)
-    (nDCG@3,0.7782)
-    (MRR@3,0.6243)
-    (MR@3,0.5480)
+    (Overall,15.00)
+    (CPMS,13.33)
+    (BPoR,16.67)
 };
 
-% After normalisation
+% L1: Domain-enriched
 \addplot+[
-    ybar,
-    bar shift=8pt,
-    /pgf/bar width=14pt,
-    fill=normalisedgreen,
+    fill=semanticenriched,
     draw=none
 ] coordinates {
-    (P@3,0.4068)
-    (nDCG@3,0.8127)
-    (MRR@3,0.6215)
-    (MR@3,0.57625)
+    (Overall,36.67)
+    (CPMS,26.67)
+    (BPoR,46.67)
 };
 
-% Relative percentage changes
-\node[font=\scriptsize\bfseries,
-      text=improvement]
-    at (axis cs:P@3,-0.17) {+5.88\%};
-
-\node[font=\scriptsize\bfseries,
-      text=improvement]
-    at (axis cs:nDCG@3,-0.17) {+4.43\%};
-
-\node[font=\scriptsize\bfseries,
-      text=deterioration]
-    at (axis cs:MRR@3,-0.17) {$-0.45$\%};
-
-\node[font=\scriptsize\bfseries,
-      text=improvement]
-    at (axis cs:MR@3,-0.17) {+5.15\%};
-
-
-% ==========================================
-% E3b: 60 evaluation questions
-% ==========================================
+% ==================================================
+% (b) Accuracy by query complexity
+% ==================================================
 
 \nextgroupplot[
-    title={E3b ($n=60$)}
+    title={(b) Query complexity},
+    symbolic x coords={Simple,Medium,Complex},
+    xtick=data
 ]
 
-% Before normalisation
+% L0: Schema-only
 \addplot+[
-    ybar,
-    bar shift=-8pt,
-    /pgf/bar width=14pt,
-    fill=baselineblue,
+    fill=schemaonly,
     draw=none
 ] coordinates {
-    (P@3,0.4611)
-    (nDCG@3,0.9008)
-    (MRR@3,0.7333)
-    (MR@3,0.65555)
+    (Simple,40)
+    (Medium,5)
+    (Complex,0)
 };
 
-% After normalisation
+% L1: Domain-enriched
 \addplot+[
-    ybar,
-    bar shift=8pt,
-    /pgf/bar width=14pt,
-    fill=normalisedgreen,
+    fill=semanticenriched,
     draw=none
 ] coordinates {
-    (P@3,0.4222)
-    (nDCG@3,0.8377)
-    (MRR@3,0.6750)
-    (MR@3,0.60835)
+    (Simple,75)
+    (Medium,20)
+    (Complex,15)
 };
-
-% Relative percentage changes
-\node[font=\scriptsize\bfseries,
-      text=deterioration]
-    at (axis cs:P@3,-0.17) {$-8.43$\%};
-
-\node[font=\scriptsize\bfseries,
-      text=deterioration]
-    at (axis cs:nDCG@3,-0.17) {$-7.00$\%};
-
-\node[font=\scriptsize\bfseries,
-      text=deterioration]
-    at (axis cs:MRR@3,-0.17) {$-7.95$\%};
-
-\node[font=\scriptsize\bfseries,
-      text=deterioration]
-    at (axis cs:MR@3,-0.17) {$-7.20$\%};
 
 \end{groupplot}
+
+\end{tikzpicture}
+
+% ==================================================
+% Compact shared legend
+% ==================================================
+
+\par\vspace{0pt}
+
+{\scriptsize
+\tikz{\fill[schemaonly]
+    (0,0) rectangle (0.22,0.12);}
+L0: Schema-only
+\hspace{0.4cm}
+\tikz{\fill[semanticenriched]
+    (0,0) rectangle (0.22,0.12);}
+L1: Domain-enriched
+}
+
+% ==================================================
+% Compact caption with statistical results
+% ==================================================
+
+\vspace{-2pt}
+
+\caption{Semantic enrichment impact on Text-to-SQL
+execution accuracy ($n=60$).
+Overall: $+21.67$ pp;
+95\% CI $[11.67,31.67]$ pp;
+$p<0.001$.}
+
+\label{fig:semantic_layer_impact}
+
+\end{figure}
+
+\mbox{}\\
+\textbf{RQ4: Reflective reasoning} evaluation refined semantic validation and corrective reasoning, assessing SQL correctness against ground truth before and after reflection, alongside final response reliability. Statistical significance was assessed using the exact McNemar test with 95\% paired bootstrap confidence intervals.
+
+As shown in the Figure \ref{fig:reflection_impact}, the Reflection Agent did not improve SQL execution accuracy under any of the four semantic normalization configurations, the SQL correctness was higher among published answers (52.87\%) than withheld answers (22.88\%). Although the publication mechanism withheld 74.21\% of incorrect
+SQL cases, it also withheld 43.21\% of correct cases, highlighting its limitations.
+
+
+\pgfplotsset{compat=1.18}
+
+\definecolor{reflectiongreen}{HTML}{438C79}
+\definecolor{reflectionred}{HTML}{C76C62}
+
+\begin{figure}[htbp]
+\centering
+
+% ==================================================
+% (a) SQL correctness transitions
+% ==================================================
+
+\begin{minipage}[t]{0.46\linewidth}
+\centering
+\vspace{0pt}
+
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}[font=\small]
+
+% Axis titles
+\node[font=\bfseries] at (2,2.20)
+    {Post-reflection};
+
+% Move vertical title further left
+\node[rotate=90,font=\bfseries] at (-2.35,0.75)
+    {Pre-reflection};
+
+% Column labels
+\node at (1,1.80) {Correct};
+\node at (3,1.80) {Incorrect};
+
+% Row labels
+\node[anchor=east] at (-0.15,1.125) {Correct};
+\node[anchor=east] at (-0.15,0.375) {Incorrect};
+
+% Correct -> Correct
+\fill[reflectiongreen!30]
+    (0,0.75) rectangle (2,1.50);
+\draw[gray!60]
+    (0,0.75) rectangle (2,1.50);
+
+\node[font=\large\bfseries] at (1,1.27) {81};
+\node[font=\scriptsize] at (1,0.94) {Preserved};
+
+% Correct -> Incorrect
+\fill[gray!8]
+    (2,0.75) rectangle (4,1.50);
+\draw[gray!60]
+    (2,0.75) rectangle (4,1.50);
+
+\node[font=\large\bfseries] at (3,1.27) {0};
+\node[font=\scriptsize] at (3,0.94) {Deteriorated};
+
+% Incorrect -> Correct
+\fill[gray!8]
+    (0,0) rectangle (2,0.75);
+\draw[gray!60]
+    (0,0) rectangle (2,0.75);
+
+\node[font=\large\bfseries] at (1,0.52) {0};
+\node[font=\scriptsize] at (1,0.19) {Corrected};
+
+% Incorrect -> Incorrect
+\fill[reflectionred!30]
+    (2,0) rectangle (4,0.75);
+\draw[gray!60]
+    (2,0) rectangle (4,0.75);
+
+\node[font=\large\bfseries] at (3,0.52) {159};
+\node[font=\scriptsize] at (3,0.19) {Uncorrected};
+
+% Overall accuracy
+\node[font=\footnotesize] at (2,-0.35)
+    {Accuracy: 33.75\% $\rightarrow$ 33.75\%};
 
 \end{tikzpicture}%
 }
 
-% Shared legend
-\par\vspace{2pt}
-
-{\footnotesize
-\tikz{\fill[baselineblue]
-    (0,0) rectangle (0.3,0.18);}
-Before normalisation
-\hspace{1cm}
-\tikz{\fill[normalisedgreen]
-    (0,0) rectangle (0.3,0.18);}
-After normalisation
-}
-
-\caption{Retrieval effectiveness before and after
-semantic normalisation (E3a and E3b) using
-human-adjusted relevance judgements.}
-
-\label{fig:rq2_retrieval_effectiveness}
-
-\end{figure}
-
-
-
-RQ3: SQL execution accuracy, semantic correctness, and performance by complexity level and by database (CPMS and BPoR).
-
-RQ4: initial and post-reflection SQL accuracy, correction rate, regression rate, and final answer correctness.
-
-\section{Results}
-
-\iffalse
-\subsection{Hybrid Retrieval Performance on Website Content}
-
-The figure art \ref{fig:ragas_evaluation_results} shows a chart that summarizes the evaluation metrics across four distinct question categories. The hybrid retrieval pipeline successfully presents relevant context across the board (overall Context Precision of 0.814 and Recall of 0.794), but performance diverges significantly during generation:
-
-Domain-Specific Queries: Performed the strongest overall, leading in Context Recall (0.889), Context Precision (0.867), and Answer Similarity (0.673), demonstrating that the retriever and generator work well together when handling specialized vocabulary. 
-
-Exact Match Queries: Achieved the highest Answer Correctness (0.633) because the generated answer matched the source text directly.
-
-Procedural Queries: Maintained strong retrieval metrics (Context Recall of 0.821) and high Answer Similarity (0.658). However, the final answers were often wrong or missing important steps (Answer Correctness: 0.456), meaning the step-by-step instructions sometimes missed exact procedural details.
-
-Semantic Queries: Shows the system's main weakness. While Faithfulness (0.804) and Context Precision (0.800) were high, proving the retrieved context was accurate, These questions presented the lowest Answer Relevancy (0.465) and Answer Correctness (0.372) indicating that the model struggles to combine them properly to answer broad, open-ended, or conceptual questions.
-
-Overall, the higher context retrieval scores compared to Answer Correctness (0.509) suggest that effective evidence retrieval does not guarantee accurate answer generation.
-
-\fi
-
-\iffalse
-
-This entire block will be ignored.
-
-\definecolor{faithcolor}{HTML}{4477AA}
-\definecolor{relevancycolor}{HTML}{EE7733}
-\definecolor{recallcolor}{HTML}{228833}
-\definecolor{precisioncolor}{HTML}{66CCEE}
-\definecolor{correctnesscolor}{HTML}{AA3377}
-\definecolor{similaritycolor}{HTML}{999933}
-
-
-\begingroup
-\setlength{\tabcolsep}{3pt}
-
-\arrayrulecolor{gray!50}
-\renewcommand{\arraystretch}{1.5}
-
-\begin{xltabular}{\textwidth}{
-    |>{\centering\arraybackslash}p{2.4cm}
-    |>{\centering\arraybackslash}p{0.6cm}
-    |>{\centering\arraybackslash}X
-    |>{\centering\arraybackslash}X
-    |>{\centering\arraybackslash}X
-    |>{\centering\arraybackslash}X
-    |>{\centering\arraybackslash}X
-    |>{\centering\arraybackslash}X|
-}
-
-\caption{RAGAS Evaluation Results by Question Category (Mean Scores)}
-\label{tab:ragas_evaluation}\\
-\hline
-
-\rowcolor{gray!20}
-\textbf{Question Category} &
-\textbf{n} &
-\textbf{Faithfulness} &
-\textbf{Answer Relevancy} &
-\textbf{Context Recall} &
-\textbf{Context Precision} &
-\textbf{Answer Correctness} &
-\textbf{Answer Similarity} \\
-\hline
-\endfirsthead
-
-\rowcolor{gray!20}
-\textbf{Question Category} &
-\textbf{n} &
-\textbf{Faithfulness} &
-\textbf{Answer Relevancy} &
-\textbf{Context Recall} &
-\textbf{Context Precision} &
-\textbf{Answer Correctness} &
-\textbf{Answer Similarity} \\
-\hline
-\endhead
-
-Exact match &
-15 &
-0.755 &
-0.656 &
-0.800 &
-0.800 &
-\textbf{0.633} &
-0.582 \\
-
-\hline
-
-Semantic &
-15 &
-\textbf{0.804} &
-0.465 &
-0.667 &
-0.800 &
-0.372 &
-0.500 \\
-
-\hline
-
-Domain-specific &
-15 &
-0.780 &
-\textbf{0.671} &
-\textbf{0.889} &
-\textbf{0.867} &
-0.570 &
-\textbf{0.673} \\
-
-\hline
-
-Procedural &
-14 &
-0.754 &
-0.554 &
-0.821 &
-0.786 &
-0.456 &
-0.658 \\
-
-\hline
-
-\rowcolor{gray!10}
-\textbf{Overall} &
-\textbf{59} &
-\textbf{0.774} &
-\textbf{0.587} &
-\textbf{0.794} &
-\textbf{0.814} &
-\textbf{0.509} &
-\textbf{0.602} \\
-
-\hline
-
-\end{xltabular}
-
-\endgroup
-\FloatBarrier
-
-
-
-
-
-% \begin{figure}[htbp]
-\begin{figure}[H]
+\end{minipage}%
+\hfill%
+% ==================================================
+% (b) SQL correctness by publication outcome
+% ==================================================
+\begin{minipage}[t]{0.46\linewidth}
 \centering
-\begin{tikzpicture}
-\begin{axis}[
-    ybar,
-    width=\linewidth,
-    height=7.5cm,
-    bar width=5pt,
-    ymin=0,
-    ymax=1,
-    ylabel={RAGAS Score},
-    xlabel={Question Category},
-    symbolic x coords={
-        Exact match,
-        Semantic,
-        Domain-specific,
-        Procedural,
-        Overall
-    },
-    xtick=data,
-    xticklabel style={
-        font=\scriptsize,
-        rotate=25,
-        anchor=east
-    },
-    ytick={0,0.2,0.4,0.6,0.8,1.0},
-    ymajorgrids=true,
-    grid style={dashed,gray!30},
-    enlarge x limits=0.15,
-    legend style={
-        at={(0.5,-0.22)},
-        anchor=north,
-        legend columns=3,
-        font=\scriptsize,
-        draw=none
-    },
-    tick label style={font=\scriptsize},
-    label style={font=\small}
+\vspace{0pt}
+
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}[
+    x=0.06cm,
+    y=0.85cm,
+    font=\scriptsize
 ]
 
-% Faithfulness
-\addplot[fill=faithcolor,draw=none] coordinates {
-    (Exact match,0.755)
-    (Semantic,0.804)
-    (Domain-specific,0.780)
-    (Procedural,0.754)
-    (Overall,0.774)
-};
-
-% Answer Relevancy
-\addplot[fill=relevancycolor,draw=none] coordinates {
-    (Exact match,0.656)
-    (Semantic,0.465)
-    (Domain-specific,0.671)
-    (Procedural,0.554)
-    (Overall,0.587)
-};
-
-% Context Recall
-\addplot[fill=recallcolor,draw=none] coordinates {
-    (Exact match,0.800)
-    (Semantic,0.667)
-    (Domain-specific,0.889)
-    (Procedural,0.821)
-    (Overall,0.794)
-};
-
-% Context Precision
-\addplot[fill=precisioncolor,draw=none] coordinates {
-    (Exact match,0.800)
-    (Semantic,0.800)
-    (Domain-specific,0.867)
-    (Procedural,0.786)
-    (Overall,0.814)
-};
-
-% Answer Correctness
-\addplot[fill=correctnesscolor,draw=none] coordinates {
-    (Exact match,0.633)
-    (Semantic,0.372)
-    (Domain-specific,0.570)
-    (Procedural,0.456)
-    (Overall,0.509)
-};
-
-% Answer Similarity
-\addplot[fill=similaritycolor,draw=none] coordinates {
-    (Exact match,0.582)
-    (Semantic,0.500)
-    (Domain-specific,0.673)
-    (Procedural,0.658)
-    (Overall,0.602)
-};
-
-\legend{
-    Faithfulness,
-    Answer Relevancy,
-    Context Recall,
-    Context Precision,
-    Answer Correctness,
-    Answer Similarity
+% Grid lines
+\foreach \x in {0,25,50,75,100}{
+    \draw[gray!20] (\x,-0.35) -- (\x,2.35);
 }
 
-\end{axis}
-\end{tikzpicture}
-\caption{RAGAS evaluation results based on 59 evaluation questions.}
-\label{fig:ragas_evaluation_results}
-\end{figure}
+% All
+\fill[reflectiongreen]
+    (0,1.75) rectangle (33.75,2.25);
+\fill[reflectionred]
+    (33.75,1.75) rectangle (100,2.25);
 
-\fi
+\node[text=white,font=\scriptsize\bfseries]
+    at (16.875,2) {33.75\%};
+
+\node[text=white,font=\scriptsize\bfseries]
+    at (66.875,2) {66.25\%};
+
+% Published
+\fill[reflectiongreen]
+    (0,0.75) rectangle (52.87,1.25);
+\fill[reflectionred]
+    (52.87,0.75) rectangle (100,1.25);
+
+\node[text=white,font=\scriptsize\bfseries]
+    at (26.435,1) {52.87\%};
+
+\node[text=white,font=\scriptsize\bfseries]
+    at (76.435,1) {47.13\%};
+
+% Withheld
+\fill[reflectiongreen]
+    (0,-0.25) rectangle (22.88,0.25);
+\fill[reflectionred]
+    (22.88,-0.25) rectangle (100,0.25);
+
+\node[text=white,font=\scriptsize\bfseries]
+    at (11.44,0) {22.88\%};
+
+\node[text=white,font=\scriptsize\bfseries]
+    at (61.44,0) {77.12\%};
+
+% Category labels
+\node[anchor=east] at (-3,2) {All};
+\node[anchor=east] at (-3,1) {Published};
+\node[anchor=east] at (-3,0) {Withheld};
+
+% Axes
+\draw[gray!60] (0,-0.35) -- (100,-0.35);
+\draw[gray!60] (0,-0.35) -- (0,2.35);
+
+% Percentage ticks
+\foreach \x in {0,25,50,75,100}{
+    \node[anchor=north] at (\x,-0.45) {\x\%};
+}
+
+% Legend with independent spacing
+\node[anchor=north,inner sep=0pt] at (50,-1.05) {%
+    \begin{tabular}{@{}cl@{\hspace{10pt}}cl@{}}
+        \textcolor{reflectiongreen}{\rule{9pt}{5pt}}
+        & Correct SQL
+        &
+        \textcolor{reflectionred}{\rule{9pt}{5pt}}
+        & Incorrect SQL
+    \end{tabular}
+};
+
+\end{tikzpicture}%
+}
+
+\end{minipage}
+
+% ==================================================
+% Aligned sub-titles
+% ==================================================
+
+\par\vspace{4pt}
+
+\noindent
+\begin{minipage}[t]{0.46\linewidth}
+\centering
+\scriptsize
+(a) SQL correctness transitions.
+\end{minipage}%
+\hfill%
+\begin{minipage}[t]{0.46\linewidth}
+\centering
+\scriptsize
+(b) SQL correctness by publication outcome.
+\end{minipage}
+
+% ==================================================
+% Main caption
+% ==================================================
+
+\caption{Reflection impact on SQL correctness and
+selective answer publication across 240 runs.}
+\label{fig:reflection_impact}
+
+\end{figure}
 
 \section{Conclusion and Future Work}
 
+This study proposed NIHR-RAG, a novel domain-specific multi-agent RAG system designed for grounded question answering in the UK health and care research domain. The hybrid retrieval demonstrated superior retrieval effectiveness when compared to dense-only or sparse-only retrievals. Semantic normalisation demonstrated mixed effectiveness, whereas database semantic enrichment significantly improved Text-to-SQL execution accuracy, particularly for simple queries and BPoR. Reflective reasoning significantly improved publication correctness, although it occasionally withheld correct answers. The evaluation prioritised detailed validation and controlled comparisons over sample size, potentially limiting statistical power and generalisability. Further evaluation using larger and more diverse question sets is therefore recommended.
+
+\mbox{}\\
+Future work will focus on automating database semantic layer generation with domain expert validation, alongside enhancing reflective reasoning for SQL self-correction and more reliable answer verification. Evaluation using larger and more diverse benchmarks will further assess the robustness, scalability and generalisability of the proposed architecture.
+
+\section{Ethics and Reproducibility}
+
+This research considers data privacy, organisational confidentiality and responsible AI use. Organisational authorisation was sought for the use of database samples and internal documentation,  with data minimisation applied to protect personal and commercially sensitive information. 
+Reproducibility is supported through the documentation of experimental configurations, evaluation procedures and source code availability on GitHub, subject to organisational data-sharing restrictions.
+  
 \FloatBarrier
 \clearpage
-\printbibliography
+
+\printbibliography[title={References}]
+
+
 \end{document}

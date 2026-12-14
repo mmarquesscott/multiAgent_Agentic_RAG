@@ -27,10 +27,14 @@ DOMAIN_TERMINOLOGY = [
             "number of participants recruited",
             "participant recruitment count",
             "recruitment activity",
+            "recruitment",
+            "recruitments",
+            "recruited participants",
+            "number of recruitments"
         ],
-        "domain": "research_delivery",
+        "domain": "participant_recruitment",
         "source": "CPMS Semantic Layer",
-        "ambiguous": False,
+        "ambiguous": True
     },
     {
         "canonical_term": "sites with recorded participant activity",
@@ -44,22 +48,6 @@ DOMAIN_TERMINOLOGY = [
         "domain": "research_delivery",
         "source": "CPMS Semantic Layer",
         "ambiguous": False,
-    },
-    {
-        "name": "participant_recruitment_count",
-        "canonical_term": "participant recruitment",
-        "description": "Number of recorded participant recruitment activity records.",
-        "semantic_aliases": [
-            "participant recruitment",
-            "recruitment count"
-        ],
-        "source_table": "StudyParticipantActivity",
-        "required_columns": [
-            "StudyId",
-            "ActivityDate"
-        ],
-        "aggregation": "COUNT(*)",
-        "date_dimension": "StudyParticipantActivity.ActivityDate"
     },
     {
         "canonical_term": "study setup",
@@ -309,7 +297,7 @@ DOMAIN_TERMINOLOGY = [
     },
     {
         "canonical_term": "Schedule of Events Cost Attribution Tool",
-        "variants": ["SOECAT", "SoECAT"],
+        "variants": ["SoECAT"],
         "domain": "research_finance",
         "source": "NIHR terminology",
         "ambiguous": False,
@@ -370,21 +358,6 @@ DOMAIN_TERMINOLOGY = [
         "ambiguous": False,
     },
     {
-        "canonical_term": "participant recruitment",
-        "variants": [
-            "recruitment",
-            "recruitments",
-            "recruited participants",
-            "number of recruitments",
-            "recruitment count",
-            "participant recruitment count",
-            "recruitment activity"
-        ],
-        "domain": "participant_recruitment",
-        "source": "CPMS",
-        "ambiguous": True
-    },
-    {
         "canonical_term": "clock has started",
         "variants": [
             "clock started",
@@ -413,7 +386,6 @@ DOMAIN_TERMINOLOGY = [
         "canonical_term": "final setup milestone",
         "variants": [
             "final set-up milestone",
-            "final setup milestone",
             "set-up completion",
             "setup completed",
             "study setup completed",
@@ -1748,7 +1720,7 @@ DOMAIN_TERMINOLOGY = [
     },
     {
         "canonical_term": "Postural tachycardia syndrome",
-        "variants": ["PoTS", "POTS"],
+        "variants": ["PoTS"],
         "domain": "clinical",
         "source": "NHS Conditions A-Z",
         "ambiguous": False,
@@ -1841,7 +1813,6 @@ DOMAIN_TERMINOLOGY = [
     "canonical_term": "Young people",
     "variants": [
         "young person",
-        "young people",
         "Adolescent",
         "Teenager",
         "Teen"

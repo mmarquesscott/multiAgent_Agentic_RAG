@@ -33,6 +33,3 @@ tiktoken==0.13.0
 
 # Environment configuration
 python-dotenv==1.2.2
-
-# Testing
-pytest==9.1.1

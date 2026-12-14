@@ -2,26 +2,26 @@
   "database": "CPMS_RAG",
   "description": "Semantic layer for the CPMS database",
   "business_concepts": [
-      {
-          "canonical_term": "study setup duration",
-          "description": "Elapsed time between the defined start and completion of study setup.",
-          "semantic_aliases": [
-              "study setup time",
-              "time to complete setup",
-              "setup duration"
-          ],
-          "candidate_tables": [
-              "Study",
-              "StudyStatusHistory"
-          ],
-          "definition_status": "requires_confirmation",
-          "ambiguous": true,
-          "business_rules": [
-              "Identify StudyStartDate to StudyEndDate before calculating setup duration.",
-              "The time spent in a single setup status from StudyStartDate to StudyEndDate",
-              "Do not calculate an official setup performance metric without its documented business definition."
-          ]
-      }
+    {
+      "canonical_term": "study setup duration",
+      "description": "Elapsed time between the defined start and completion of study setup.",
+      "semantic_aliases": [
+        "study setup time",
+        "time to complete setup",
+        "setup duration"
+      ],
+      "candidate_tables": [
+        "Study",
+        "StudyStatusHistory"
+      ],
+      "definition_status": "requires_confirmation",
+      "ambiguous": true,
+      "business_rules": [
+        "Identify StudyStartDate to StudyEndDate before calculating setup duration.",
+        "The time spent in a single setup status from StudyStartDate to StudyEndDate",
+        "Do not calculate an official setup performance metric without its documented business definition."
+      ]
+    }
   ],
   "tables": [
     {
@@ -240,13 +240,22 @@
           "data_type": "TEXT",
           "description": "Overall operational or portfolio recruitment lifecycle status name of the study derived from the latest study status entity (lss).",
           "example_values": [
-            "Open to Recruitment",
-            "Open, with Recruitment",
-            "Closed",
+            "Closed to Recruitment, Follow Up Complete",
+            "Closed to Recruitment, In Follow Up",
+            "Closed to Recruitment, No Follow Up",
             "In Setup",
-            "Suspended"
+            "In Setup, Approval Received",
+            "In Setup, NHS Permission Received",
+            "In Setup, Pending Approval",
+            "In Setup, Pending NHS Permission",
+            "Open to Recruitment",
+            "Open, With Recruitment",
+            "Pre-Setup",
+            "Suspended",
+            "Withdrawn During Setup",
+            "Withdrawn in Pre-Setup"
           ],
-          "query_guidance": "StudyStatus represents the latest recorded study lifecycle status. 'In Setup' identifies studies currently undergoing set-up. 'Open to Recruitment' and 'Open, with Recruitment' identify open recruitment lifecycle statuses. For questions about studies currently in set-up, filter StudyStatus = 'In Setup'. For questions about studies completing set-up, use the approved business definition of set-up completion. If completion is defined as entering an open recruitment status, use StudyStatus IN ('Open to Recruitment', 'Open, with Recruitment') and StudyStatusStartDate as the date the current status began. Do not interpret 'In Setup' as a completed set-up status. Do not automatically use ActualOpeningDate as the completion date unless the business metric explicitly requires it. StudyStatus reflects the latest status only and cannot reconstruct previous status transitions.",
+          "query_guidance": "StudyStatus represents the latest recorded study lifecycle status. 'In Setup' identifies studies currently undergoing set-up. 'Open to Recruitment' and 'Open, With Recruitment' identify open recruitment lifecycle statuses. For questions about studies currently in set-up, filter StudyStatus = 'In Setup'. For questions about studies completing set-up, use the approved business definition of set-up completion. If completion is defined as entering an open recruitment status, use StudyStatus IN ('Open to Recruitment', 'Open, With Recruitment') and StudyStatusStartDate as the date the current status began. Do not interpret 'In Setup' as a completed set-up status. Do not automatically use ActualOpeningDate as the completion date unless the business metric explicitly requires it. StudyStatus reflects the latest status only and cannot reconstruct previous status transitions.",
           "semantic_aliases": [],
           "nullable": true,
           "primary_key_position": 0
@@ -871,52 +880,70 @@
         {
           "name": "StudyDesignTypeId",
           "data_type": "INTEGER",
-          "description": "Lookup code indicating study design classification (Interventional, Observational, or Both).",
+          "description": "Lookup identifier representing the study design classification: 1 = Interventional, 2 = Observational, 3 = Both interventional and observational.",
           "example_values": [
             "1",
             "2",
             "3"
           ],
-          "query_guidance": "Corresponds to the textual StudyDesignType attribute. Use to segment trials by clinical methodology. Both should always be included when selecting Interventional or Observational",
-          "semantic_aliases": [],
+          "query_guidance": "For interventional studies, use StudyDesignTypeId IN (1, 3) by default. For observational studies, use StudyDesignTypeId IN (2, 3) by default. When explicitly requesting exclusively interventional studies, use StudyDesignTypeId = 1. When explicitly requesting exclusively observational studies, use StudyDesignTypeId = 2. For combined designs, use StudyDesignTypeId = 3. NULL represents a missing classification.",
+          "semantic_aliases": [
+            "study design classification identifier",
+            "study design type identifier"
+          ],
           "nullable": true,
           "primary_key_position": 0
         },
         {
           "name": "StudyDesignType",
           "data_type": "TEXT",
-          "description": "Standard display label and formal name of the study design type classification.Both should always be included when selecting Interventional or Observational",
+          "description": "Textual classification of study design. Valid recorded values are Interventional, Observational and Both. Both represents a combination of interventional and observational study designs.",
           "example_values": [
             "Interventional",
             "Observational",
             "Both"
           ],
-          "query_guidance": "Primary text label for portfolio methodology and clinical trial segmentation analytics.",
-          "semantic_aliases": [],
+          "query_guidance": "Include Both by default when selecting interventional or observational studies. For exclusively interventional studies, use StudyDesignType = 'Interventional'. For exclusively observational studies, use StudyDesignType = 'Observational'. For combined designs, use StudyDesignType = 'Both'. Do not confuse study design classification with randomisation classification.",
+          "semantic_aliases": [
+            "study design",
+            "study design classification",
+            "study design type"
+          ],
           "nullable": true,
           "primary_key_position": 0
         },
         {
           "name": "InterventionDescriptionId",
           "data_type": "INTEGER",
-          "description": "Classifying the primary type of clinical intervention investigated in the study.",
+          "description": "Lookup identifier representing the study randomisation classification: 1 = Randomised, 2 = Non-randomised, 3 = Both randomised and non-randomised.",
           "example_values": [
             "1",
             "2",
-            "5"
+            "3"
           ],
-          "query_guidance": "",
-          "semantic_aliases": [],
+          "query_guidance": "Use InterventionDescriptionId = 1 for exclusively randomised studies. Use InterventionDescriptionId = 2 for exclusively non-randomised studies. Use InterventionDescriptionId = 3 for combined randomised and non-randomised classification. Include combined classifications when explicitly requested. Do not use NumberOfRandomisations as a substitute for randomisation classification. NULL represents a missing classification.",
+          "semantic_aliases": [
+            "randomisation classification identifier",
+            "randomisation type identifier"
+          ],
           "nullable": true,
           "primary_key_position": 0
         },
         {
           "name": "InterventionDescription",
           "data_type": "TEXT",
-          "description": "Intervention Description attribute of the study. Exact business definition and permissible values require confirmation from CPMS documentation.",
-          "example_values": [],
-          "query_guidance": "",
-          "semantic_aliases": [],
+          "description": "Textual classification of study randomisation. Valid recorded values are Randomised, Non-randomised and Both.",
+          "example_values": [
+            "Randomised",
+            "Non-randomised",
+            "Both"
+          ],
+          "query_guidance": "Use InterventionDescription = 'Randomised' for exclusively randomised studies. Use InterventionDescription = 'Non-randomised' for exclusively non-randomised studies. Use InterventionDescription = 'Both' for combined randomisation classification. Do not confuse this attribute with StudyDesignType or NumberOfRandomisations.",
+          "semantic_aliases": [
+            "randomisation classification",
+            "randomisation type",
+            "study randomisation classification"
+          ],
           "nullable": true,
           "primary_key_position": 0
         },
@@ -929,8 +956,12 @@
             "2",
             "3"
           ],
-          "query_guidance": "Use to identify multi-stage or platform randomised controlled trials.",
-          "semantic_aliases": [],
+          "query_guidance": "Use when the question concerns the number of randomisation stages or steps. Do not use this attribute to determine whether a study is classified as Randomised, Non-randomised or Both. Use InterventionDescriptionId or InterventionDescription for that purpose.",
+          "semantic_aliases": [
+            "number of randomisation stages",
+            "randomisation steps",
+            "randomisation stages"
+          ],
           "nullable": true,
           "primary_key_position": 0
         },
@@ -950,29 +981,38 @@
         {
           "name": "GeographicalScopeId",
           "data_type": "INTEGER",
-          "description": "Indicate whether the study is single-centre, UK multi-centre, or international.",
+          "description": "Lookup identifier representing the recorded geographical scope of a study: 1 = Single Site, 2 = UK Multi-site, 3 = International, Multi-site.",
           "example_values": [
             "1",
             "2",
             "3"
           ],
-          "query_guidance": "Segment national vs. international and single-site vs. multi-site trials.",
-          "semantic_aliases": [],
+          "query_guidance": "Use GeographicalScopeId = 1 for single-site studies. Use GeographicalScopeId = 2 for UK multi-site studies. Use GeographicalScopeId = 3 for international multi-site studies. Use GeographicalScopeId IN (2, 3) for all multi-site studies. NULL represents a missing classification. This attribute represents recorded study scope, not the observed number of recruiting sites. Do not use StudyDesignType to identify single-site or multi-site studies.",
+          "semantic_aliases": [
+            "geographical scope identifier",
+            "study scope identifier"
+          ],
           "nullable": true,
           "primary_key_position": 0
         },
         {
           "name": "GeographicalScope",
           "data_type": "TEXT",
-          "description": "Geographical Scope attribute of the study. Exact business definition and permissible values require confirmation from CPMS documentation.",
+          "description": "Textual classification of the recorded geographical scope of a study. Valid recorded values are Single Site, UK Multi-site and International, Multi-site.",
           "example_values": [
             "Single Site",
             "UK Multi-site",
-            "International",
-            "Multi-site"
+            "International, Multi-site"
           ],
-          "query_guidance": "",
-          "semantic_aliases": [],
+          "query_guidance": "Use GeographicalScope = 'Single Site' for single-site studies. Use GeographicalScope = 'UK Multi-site' for UK multi-site studies. Use GeographicalScope = 'International, Multi-site' for international multi-site studies. Use GeographicalScope IN ('UK Multi-site', 'International, Multi-site') for all multi-site studies. The recorded geographical scope must be distinguished from the actual number of sites recording participant activities.",
+          "semantic_aliases": [
+            "geographical scope",
+            "study scope",
+            "single-site study",
+            "single-centre study",
+            "multi-site study",
+            "multi-centre study"
+          ],
           "nullable": true,
           "primary_key_position": 0
         },
@@ -1852,7 +1892,7 @@
       "table": "StudyParticipantActivity",
       "description": "Denormalized participant activity reporting entity in the Central Portfolio Management System (CPMS). Contains individual participant activity records, their associated StudyId, study organisation and site information, participant classifications, activity dates, and upload validation statuses.",
       "grain": "One row represents one recorded participant activity event at a participating study site, uniquely identified by Id.",
-      "query_rules":[
+      "query_rules": [
         "StudyParticipantActivity contains participant activity records associated with studies through StudyId.",
         "Participant recruitment activity and recruiting study status are different business concepts.",
         "Use StudyParticipantActivity to calculate recorded participant recruitment activity.",
@@ -1865,17 +1905,17 @@
         "Do not join to the Study table unless study-level attributes or filters are required.",
         "Do not infer individual site recruitment status from the current study-level StudyStatus.",
         "Distinguish sites with recorded recruitment activity from sites currently open to recruitment.",
-        "Do not introduce study status, active status or approval filters unless explicitly requested or required by a documented business definition."        
+        "Do not introduce study status, active status or approval filters unless explicitly requested or required by a documented business definition."
       ],
       "semantic_aliases": [
-          "recruitment",
-          "participant activity",
-          "participant recruitment",
-          "recruiting sites",
-          "recruitment sites",
-          "sites",
-          "site activity",
-          "participants recruited"
+        "recruitment",
+        "participant activity",
+        "participant recruitment",
+        "recruiting sites",
+        "recruitment sites",
+        "sites",
+        "site activity",
+        "participants recruited"
       ],
       "metrics": [
         {
@@ -1902,7 +1942,10 @@
               "description": "Count participant activity records.",
               "mandatory": true,
               "validation_type": "row_count",
-              "table": "StudyParticipantActivity"
+              "table": "StudyParticipantActivity",
+              "applies_when": {
+                "intent": "activity_record_count"
+              }
             }
           ]
         },
@@ -1922,15 +1965,22 @@
           "date_dimension": "StudyParticipantActivity.ActivityDate",
           "default_filter": "ActivityUploadStatus = 'Approved'",
           "business_rules": [
-            "Count participant activity records with an approved upload status."
+            "Count participant activity records with an approved upload status.",
+            "Apply the approval filter only when approved-only activity is requested; use the requested aggregation grain rather than automatically counting activity rows."
           ],
           "validation_rules": [
             {
               "rule_id": "APPROVED_ACTIVITY_001",
-              "description": "Count participant activity records.",
+              "description": "Count approved participant activity records.",
               "mandatory": true,
               "validation_type": "row_count",
-              "table": "StudyParticipantActivity"
+              "table": "StudyParticipantActivity",
+              "applies_when": {
+                "all_intents": [
+                  "activity_record_count",
+                  "approved_activity"
+                ]
+              }
             },
             {
               "rule_id": "APPROVED_ACTIVITY_002",
@@ -1940,7 +1990,10 @@
               "table": "StudyParticipantActivity",
               "column": "ActivityUploadStatus",
               "operator": "=",
-              "value": "Approved"
+              "value": "Approved",
+              "applies_when": {
+                "intent": "approved_activity"
+              }
             }
           ]
         },
@@ -1973,7 +2026,10 @@
               "mandatory": true,
               "validation_type": "distinct_aggregation",
               "table": "StudyParticipantActivity",
-              "column": "StudyId"
+              "column": "StudyId",
+              "applies_when": {
+                "intent": "unique_study_count_with_activity"
+              }
             }
           ]
         },
@@ -1983,7 +2039,6 @@
           "source_table": "StudyParticipantActivity",
           "canonical_term": "participant recruitment",
           "semantic_aliases": [
-            "participant recruitment",
             "recruitment count",
             "recruitment activity",
             "number of recruitment records",
@@ -1992,26 +2047,18 @@
             "participant recruitment",
             "number of participants recruited"
           ],
-          "required_columns": [],
           "aggregation": "COUNT(*)",
           "date_dimension": "StudyParticipantActivity.ActivityDate",
           "default_filter": null,
           "required_columns": [
-              "StudyId",
-              "ActivityDate"
+            "StudyId",
+            "ActivityDate"
           ],
-          "date_dimension": "StudyParticipantActivity.ActivityDate",
           "business_rules": [
             "Count qualifying participant activity records rather than distinct studies or participant codes.",
             "Use StudyParticipantActivity.ActivityDate for recruitment reporting periods.",
             "Use inclusive start and exclusive end date boundaries for reporting periods, for example ActivityDate >= '2025-03-01' AND ActivityDate < '2025-04-01'.",
-            "For Cancer Managing Specialty, filter StudySpecialty.Specialty = 'Cancer' AND StudySpecialty.IsManagingSpecialty = 1.",
-            "Use StudyParticipantActivity.StudyId = StudySpecialty.StudyId to relate participant activity records to study specialties.",
-            "For participant activity counts filtered by specialty or managing specialty, prefer a correlated EXISTS subquery against StudySpecialty to prevent duplicate counting caused by one-to-many relationships.",
-            "Use COUNT(*) over the qualifying StudyParticipantActivity records when applying EXISTS, because each row represents one participant activity record.",
-            "Avoid joining Study when the requested information can be obtained directly from StudyParticipantActivity and StudySpecialty.",
             "Join Study only when study-level attributes or filters are explicitly required by the question or documented metric definition.",
-            "Do not assume that a direct JOIN to StudySpecialty preserves participant activity record counts, because multiple specialty assignments may exist for the same study.",
             "Do not filter Study.StudyStatus unless explicitly requested.",
             "Do not apply approval-status or activity-type filters unless they are part of the agreed metric definition or explicitly requested.",
             "Do not interpret this record count as a distinct participant count."
@@ -2022,19 +2069,9 @@
               "description": "Count qualifying participant activity records.",
               "mandatory": true,
               "validation_type": "row_count",
-              "table": "StudyParticipantActivity"
-            },
-            {
-              "rule_id": "RECRUITMENT_SPECIALTY_001",
-              "description": "Filter by Managing Specialty when requested.",
-              "mandatory": true,
-              "validation_type": "required_filter",
-              "table": "StudySpecialty",
-              "column": "IsManagingSpecialty",
-              "operator": "=",
-              "value": 1,
+              "table": "StudyParticipantActivity",
               "applies_when": {
-                "intent": "managing_specialty"
+                "intent": "activity_record_count"
               }
             }
           ]
@@ -2067,7 +2104,8 @@
             "Use ActivityDate when filtering by a reporting period.",
             "Do not count participant activity records as individual sites.",
             "Do not assume that historical participant activity establishes current site recruitment status.",
-            "Do not interpret this metric as the number of sites currently open to recruitment."
+            "Do not interpret this metric as the number of sites currently open to recruitment.",
+            "Apply missing-site exclusions to the site metric only. When other metrics are requested, use a conditional distinct count or separate aggregation so missing site names do not remove rows from other metrics."
           ],
           "validation_rules": [
             {
@@ -2076,7 +2114,10 @@
               "mandatory": true,
               "validation_type": "distinct_aggregation",
               "table": "StudyParticipantActivity",
-              "column": "SiteName"
+              "column": "SiteName",
+              "applies_when": {
+                "intent": "unique_site_count_with_activity"
+              }
             },
             {
               "rule_id": "SITE_COUNT_002",
@@ -2084,7 +2125,10 @@
               "mandatory": true,
               "validation_type": "exclude_null",
               "table": "StudyParticipantActivity",
-              "column": "SiteName"
+              "column": "SiteName",
+              "applies_when": {
+                "intent": "unique_site_count_with_activity"
+              }
             },
             {
               "rule_id": "SITE_COUNT_003",
@@ -2092,7 +2136,10 @@
               "mandatory": true,
               "validation_type": "exclude_blank",
               "table": "StudyParticipantActivity",
-              "column": "SiteName"
+              "column": "SiteName",
+              "applies_when": {
+                "intent": "unique_site_count_with_activity"
+              }
             }
           ]
         }
@@ -2347,7 +2394,7 @@
             "Cardiovascular",
             "Children"
           ],
-          "query_guidance": "Primary text label for portfolio specialty reports, UI picklists, and specialty group performance analytics. Use this field when grouping or summarizing study counts, site activations, and recruitment volumes across specialties.",
+          "query_guidance": "Primary text label for portfolio specialty reports, UI picklists, and specialty group performance analytics. Use this field when grouping or summarizing study counts, site activations, and recruitment volumes across specialties. A question referring to a specialty (for example Cancer or Diabetes) includes managing and non-managing assignments unless the question explicitly restricts the assignment type. Do not infer a managing specialty restriction from specialty, portfolio membership, recruitment reporting or aggregation grain.",
           "semantic_aliases": [],
           "nullable": true,
           "primary_key_position": 0
@@ -2360,10 +2407,25 @@
             "1",
             "0"
           ],
-          "query_guidance": "Include WHERE IsManagingSpecialty = 1 in portfolio reports when assigning each study to a single primary specialty to avoid double-counting studies across multiple specialties.",
+          "query_guidance": "Do not filter on IsManagingSpecialty by default. Apply IsManagingSpecialty = 1 only when the question explicitly requests managing specialty, and IsManagingSpecialty = 0 only when it explicitly requests non-managing specialty. When neither assignment type is requested, or the question requests both or regardless of assignment type, do not restrict IsManagingSpecialty. Do not infer a restriction from an unresolved abbreviation or conflicting normalisation; resolve the ambiguity first. Do not use this flag to prevent duplicate counting. Use COUNT(DISTINCT StudyId) for distinct study counts, or a correlated EXISTS or other grain-preserving query pattern when filtering activity by specialty.",
           "semantic_aliases": [],
           "nullable": true,
-          "primary_key_position": 0
+          "primary_key_position": 0,
+          "validation_rules": [
+            {
+              "rule_id": "RECRUITMENT_SPECIALTY_001",
+              "description": "Filter by Managing Specialty when requested.",
+              "mandatory": true,
+              "validation_type": "required_filter",
+              "table": "StudySpecialty",
+              "column": "IsManagingSpecialty",
+              "operator": "=",
+              "value": 1,
+              "applies_when": {
+                "intent": "managing_specialty"
+              }
+            }
+          ]
         },
         {
           "name": "Active",
@@ -2528,187 +2590,187 @@
       "description": "Contains historical study status records for studies registered in CPMS. Supports historical study status analysis, status transitions, recruitment status comparisons and analysis of the study lifecycle.",
       "grain": "One row per recorded study status interval for an individual study.",
       "query_rules": [
-          "Use StatusId for filtering historical study lifecycle statuses.",
-          "Use StudyStatus for presenting descriptive historical status values.",
-          "Recruiting study statuses are represented by StatusId IN (8, 9).",
-          "Suspended study statuses are represented by StatusId IN (13, 14).",
-          "Multiple status identifiers may share the same descriptive status value.",
-          "Count distinct StudyId values when calculating the number of unique studies.",
-          "Do not interpret the existence of a historical status record as evidence that the status remained effective indefinitely.",
-          "Use Study.StudyStatus for current study status analysis.",
-          "Distinguish recruiting study status from recorded participant recruitment activity.",
-          "Multiple StatusId values may represent the same descriptive StudyStatus.",
-          "When aggregating studies by descriptive status, group by StudyStatus and calculate COUNT(DISTINCT StudyId).",
-          "Do not sum distinct study counts across status identifiers or categories because the same study may appear in multiple categories."
+        "Use StatusId for filtering historical study lifecycle statuses.",
+        "Use StudyStatus for presenting descriptive historical status values.",
+        "Recruiting study statuses are represented by StatusId IN (8, 9).",
+        "Suspended study statuses are represented by StatusId IN (13, 14).",
+        "Multiple status identifiers may share the same descriptive status value.",
+        "Count distinct StudyId values when calculating the number of unique studies.",
+        "Do not interpret the existence of a historical status record as evidence that the status remained effective indefinitely.",
+        "Use Study.StudyStatus for current study status analysis.",
+        "Distinguish recruiting study status from recorded participant recruitment activity.",
+        "Multiple StatusId values may represent the same descriptive StudyStatus.",
+        "When aggregating studies by descriptive status, group by StudyStatus and calculate COUNT(DISTINCT StudyId).",
+        "Do not sum distinct study counts across status identifiers or categories because the same study may appear in multiple categories."
       ],
       "columns": [
-          {
-              "name": "Id",
-              "data_type": "INTEGER",
-              "description": "Unique identifier of the historical study status record.",
-              "primary_key": true,
-              "semantic_aliases": [
-                  "historical record ID",
-                  "status history ID",
-                  "status record identifier"
-              ],
-              "query_guidance": [
-                  "Use Id to uniquely identify a historical status record.",
-                  "Do not use Id to count unique studies."
-              ]
+        {
+          "name": "Id",
+          "data_type": "INTEGER",
+          "description": "Unique identifier of the historical study status record.",
+          "primary_key": true,
+          "semantic_aliases": [
+            "historical record ID",
+            "status history ID",
+            "status record identifier"
+          ],
+          "query_guidance": [
+            "Use Id to uniquely identify a historical status record.",
+            "Do not use Id to count unique studies."
+          ]
+        },
+        {
+          "name": "StudyId",
+          "data_type": "INTEGER",
+          "description": "Identifier of the study associated with the historical status record.",
+          "semantic_aliases": [
+            "study identifier",
+            "study ID",
+            "CPMS study ID"
+          ],
+          "query_guidance": [
+            "Join StudyStatusHistory.StudyId to Study.Id.",
+            "Use COUNT(DISTINCT StudyId) to count unique studies.",
+            "Multiple historical status records may reference the same study."
+          ]
+        },
+        {
+          "name": "StatusId",
+          "data_type": "INTEGER",
+          "description": "CPMS identifier representing the historical lifecycle status of a study.",
+          "semantic_aliases": [
+            "study status identifier",
+            "historical status code",
+            "recruitment status identifier",
+            "lifecycle status code"
+          ],
+          "allowed_values": {
+            "1": "Pre-Setup",
+            "2": "In Setup",
+            "3": "In Setup, Pending Approval",
+            "4": "In Setup, Approval Received",
+            "5": "In Setup, Pending NHS Permission",
+            "6": "In Setup, NHS Permission Received",
+            "7": "Withdrawn During Setup",
+            "8": "Open to Recruitment",
+            "9": "Open, With Recruitment",
+            "10": "Closed to Recruitment, In Follow Up",
+            "11": "Closed to Recruitment, Follow Up Complete",
+            "12": "Closed to Recruitment, No Follow Up",
+            "13": "Suspended",
+            "14": "Suspended",
+            "15": "Withdrawn in Pre-Setup"
           },
-          {
-              "name": "StudyId",
-              "data_type": "INTEGER",
-              "description": "Identifier of the study associated with the historical status record.",
-              "semantic_aliases": [
-                  "study identifier",
-                  "study ID",
-                  "CPMS study ID"
-              ],
-              "query_guidance": [
-                  "Join StudyStatusHistory.StudyId to Study.Id.",
-                  "Use COUNT(DISTINCT StudyId) to count unique studies.",
-                  "Multiple historical status records may reference the same study."
-              ]
-          },
-          {
-              "name": "StatusId",
-              "data_type": "INTEGER",
-              "description": "CPMS identifier representing the historical lifecycle status of a study.",
-              "semantic_aliases": [
-                  "study status identifier",
-                  "historical status code",
-                  "recruitment status identifier",
-                  "lifecycle status code"
-              ],
-              "allowed_values": {
-                  "1": "Pre-Setup",
-                  "2": "In Setup",
-                  "3": "In Setup, Pending Approval",
-                  "4": "In Setup, Approval Received",
-                  "5": "In Setup, Pending NHS Permission",
-                  "6": "In Setup, NHS Permission Received",
-                  "7": "Withdrawn During Setup",
-                  "8": "Open to Recruitment",
-                  "9": "Open, With Recruitment",
-                  "10": "Closed to Recruitment, In Follow Up",
-                  "11": "Closed to Recruitment, Follow Up Complete",
-                  "12": "Closed to Recruitment, No Follow Up",
-                  "13": "Suspended",
-                  "14": "Suspended",
-                  "15": "Withdrawn in Pre-Setup"
-              },
-              "query_guidance": [
-                  "Prefer StatusId for filtering historical study statuses.",
-                  "Recruiting studies are identified by StatusId IN (8, 9).",
-                  "Suspended studies are identified by StatusId IN (13, 14).",
-                  "StatusId is not a unique record identifier.",
-                  "Use COUNT(DISTINCT StudyId) to count unique studies.",
-                  "Do not infer chronological status progression from the numeric identifier."
-              ]
-          },          
-          {
-              "name": "StudyStatus",
-              "data_type": "TEXT",
-              "description": "Descriptive business label associated with the historical CPMS study lifecycle status.",
-              "semantic_aliases": [
-                  "historical study status",
-                  "historical recruitment status",
-                  "study lifecycle status",
-                  "previous study status"
-              ],
-              "query_guidance": [
-                  "Use StudyStatus to present human-readable historical status descriptions.",
-                  "Prefer StatusId when filtering specific historical statuses.",
-                  "Multiple StatusId values may share the same StudyStatus description.",
-                  "Group by StudyStatus when the question requests descriptive status categories.",
-                  "Group by StatusId and StudyStatus when the question requests individual status codes.",
-                  "Use COUNT(DISTINCT StudyId) to count unique studies within a status category.",
-                  "Historical status does not necessarily represent the current study status."
-              ]
-          },
-          {
-              "name": "StatusStartDate",
-              "data_type": "TEXT",
-              "description": "Date on which the recorded study status became effective.",
-              "semantic_aliases": [
-                  "status start date",
-                  "status effective date",
-                  "date entered status",
-                  "status commencement date"
-              ],
-              "query_guidance": [
-                  "Stored in ISO YYYY-MM-DD format.",
-                  "Use this column when identifying studies entering a particular status during a period.",
-                  "Do not interpret StatusStartDate as the study opening date or first participant recruitment date.",
-                  "Use inclusive start dates and exclusive upper boundaries when filtering reporting periods."
-              ]
-          },
-          {
-              "name": "StatusEndDate",
-              "data_type": "TEXT",
-              "description": "Recorded end date of the historical study status interval.",
-              "semantic_aliases": [
-                  "status end date",
-                  "status expiry date",
-                  "date exited status",
-                  "end of status interval"
-              ],
-              "query_guidance": [
-                  "Stored in ISO YYYY-MM-DD format.",
-                  "This column allows NULL values.",
-                  "Use together with StatusStartDate when evaluating historical status intervals.",
-                  "Do not interpret StatusEndDate as the actual study closure date."
-              ]
-          }
+          "query_guidance": [
+            "Prefer StatusId for filtering historical study statuses.",
+            "Recruiting studies are identified by StatusId IN (8, 9).",
+            "Suspended studies are identified by StatusId IN (13, 14).",
+            "StatusId is not a unique record identifier.",
+            "Use COUNT(DISTINCT StudyId) to count unique studies.",
+            "Do not infer chronological status progression from the numeric identifier."
+          ]
+        },
+        {
+          "name": "StudyStatus",
+          "data_type": "TEXT",
+          "description": "Descriptive business label associated with the historical CPMS study lifecycle status.",
+          "semantic_aliases": [
+            "historical study status",
+            "historical recruitment status",
+            "study lifecycle status",
+            "previous study status"
+          ],
+          "query_guidance": [
+            "Use StudyStatus to present human-readable historical status descriptions.",
+            "Prefer StatusId when filtering specific historical statuses.",
+            "Multiple StatusId values may share the same StudyStatus description.",
+            "Group by StudyStatus when the question requests descriptive status categories.",
+            "Group by StatusId and StudyStatus when the question requests individual status codes.",
+            "Use COUNT(DISTINCT StudyId) to count unique studies within a status category.",
+            "Historical status does not necessarily represent the current study status."
+          ]
+        },
+        {
+          "name": "StatusStartDate",
+          "data_type": "TEXT",
+          "description": "Date on which the recorded study status became effective.",
+          "semantic_aliases": [
+            "status start date",
+            "status effective date",
+            "date entered status",
+            "status commencement date"
+          ],
+          "query_guidance": [
+            "Stored in ISO YYYY-MM-DD format.",
+            "Use this column when identifying studies entering a particular status during a period.",
+            "Do not interpret StatusStartDate as the study opening date or first participant recruitment date.",
+            "Use inclusive start dates and exclusive upper boundaries when filtering reporting periods."
+          ]
+        },
+        {
+          "name": "StatusEndDate",
+          "data_type": "TEXT",
+          "description": "Recorded end date of the historical study status interval.",
+          "semantic_aliases": [
+            "status end date",
+            "status expiry date",
+            "date exited status",
+            "end of status interval"
+          ],
+          "query_guidance": [
+            "Stored in ISO YYYY-MM-DD format.",
+            "This column allows NULL values.",
+            "Use together with StatusStartDate when evaluating historical status intervals.",
+            "Do not interpret StatusEndDate as the actual study closure date."
+          ]
+        }
       ],
       "metrics": [
-          {
-              "name": "historical_status_record_count",
-              "description": "Number of historical study status records satisfying the requested filters.",
-              "aggregation": "COUNT(*)",
-              "semantic_aliases": [
-                  "number of status records",
-                  "historical status record count"
-              ],
-              "business_rules": [
-                  "Counts historical status records rather than unique studies."
-              ]
-          },
-          {
-              "name": "historical_unique_study_count",
-              "description": "Number of distinct studies satisfying historical status and temporal conditions.",
-              "aggregation": "COUNT(DISTINCT StudyId)",
-              "semantic_aliases": [
-                  "historical study count",
-                  "number of studies with a historical status"
-              ],
-              "business_rules": [
-                  "Count each study only once within the requested reporting period.",
-                  "Apply the appropriate historical status and temporal filters."
-              ]
-          },
-          {
-              "name": "historical_recruiting_study_count",
-              "description": "Number of distinct studies with a recruiting status during the requested historical date or period.",
-              "aggregation": "COUNT(DISTINCT StudyId)",
-              "semantic_aliases": [
-                  "historical recruiting studies",
-                  "number of recruiting studies",
-                  "studies open to recruitment",
-                  "studies open for recruitment"
-              ],
-              "business_rules": [
-                  "Filter StudyStatus to 'Open to Recruitment' or 'Open, with Recruitment'.",
-                  "Apply temporal conditions appropriate to the requested reporting period.",
-                  "Count each study only once per reporting period.",
-                  "Do not require participant activity records when counting studies based on recruiting status.",
-                  "Do not substitute current study status for historical study status."
-              ]
-          }
+        {
+          "name": "historical_status_record_count",
+          "description": "Number of historical study status records satisfying the requested filters.",
+          "aggregation": "COUNT(*)",
+          "semantic_aliases": [
+            "number of status records",
+            "historical status record count"
+          ],
+          "business_rules": [
+            "Counts historical status records rather than unique studies."
+          ]
+        },
+        {
+          "name": "historical_unique_study_count",
+          "description": "Number of distinct studies satisfying historical status and temporal conditions.",
+          "aggregation": "COUNT(DISTINCT StudyId)",
+          "semantic_aliases": [
+            "historical study count",
+            "number of studies with a historical status"
+          ],
+          "business_rules": [
+            "Count each study only once within the requested reporting period.",
+            "Apply the appropriate historical status and temporal filters."
+          ]
+        },
+        {
+          "name": "historical_recruiting_study_count",
+          "description": "Number of distinct studies with a recruiting status during the requested historical date or period.",
+          "aggregation": "COUNT(DISTINCT StudyId)",
+          "semantic_aliases": [
+            "historical recruiting studies",
+            "number of recruiting studies",
+            "studies open to recruitment",
+            "studies open for recruitment"
+          ],
+          "business_rules": [
+            "Filter StudyStatus to 'Open to Recruitment' or 'Open, With Recruitment'.",
+            "Apply temporal conditions appropriate to the requested reporting period.",
+            "Count each study only once per reporting period.",
+            "Do not require participant activity records when counting studies based on recruiting status.",
+            "Do not substitute current study status for historical study status."
+          ]
+        }
       ]
-  }  
+    }
   ],
   "relationships": [
     {
@@ -2765,6 +2827,21 @@
       "unmatched_study_columns": 14,
       "note": "Descriptions and guidance merged from supplied study-level dictionary; actual SQLite data types and four-table schema preserved. Original upload has trailing non-JSON text after valid JSON object."
     }
-  }
+  },
+  "logical_associations": [
+    {
+      "from_table": "StudyParticipantActivity",
+      "from_column": "StudyId",
+      "to_table": "StudySpecialty",
+      "to_column": "StudyId",
+      "relationship_type": "many-to-many",
+      "association_type": "shared_study_identifier",
+      "preferred_query_pattern": "correlated_exists",
+      "required_columns": [
+        "StudySpecialty.Specialty"
+      ],
+      "description": "When filtering participant activity by specialty, prefer a correlated EXISTS on shared StudyId to avoid multiplying activity rows. Apply specialty and managing filters only as requested. This is a logical association, not a foreign key.",
+      "association_id": "ACTIVITY_SPECIALTY"
+    }
+  ]
 }
-

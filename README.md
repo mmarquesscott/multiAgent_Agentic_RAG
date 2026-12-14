@@ -155,7 +155,7 @@ to support research traceability and reproducibility.
 | SQLite | Structured data storage and retrieval |
 | SQLGlot | SQL parsing and deterministic validation |
 | RAGAS | Retrieval and answer quality evaluation |
-| Pytest | Unit and integration testing |
+
 
 ## Installation and Configuration
 

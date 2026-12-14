@@ -42,7 +42,10 @@ def load_website_chunks(path="./data/website_chunks.json"):
         for item in data
     ]
 
-def create_rag_agent():
+def create_rag_agent(
+    website_chunks_path="./data/website_chunks.json",
+    chroma_persist_directory="./data/chroma_db"
+):
 
     logger.info(
         "Loading Multi-Agent Agentic RAG chatbot..."
@@ -51,10 +54,10 @@ def create_rag_agent():
     # Dense retrievers - Chroma
     website_dense_retriever = LangChainChromaRetriever(
         collection_name="nihr_rag",
-        persist_directory="./data/chroma_db",
+        persist_directory=str(chroma_persist_directory),
         embedding_model="text-embedding-3-small",
         k=20,
-        search_type="similarity"                
+        search_type="similarity"
     )
 
     sample = website_dense_retriever.vector_store.get(
@@ -125,7 +128,9 @@ def create_rag_agent():
         print("Content:", doc.page_content[:150])
     
     # Sparse retrievers - BM25
-    website_chunks = load_website_chunks()
+    website_chunks = load_website_chunks(
+        path=website_chunks_path
+    )
     website_sparse_retriever = BM25LangChainRetriever(
         chunks=website_chunks,
         top_k=20,
@@ -204,7 +209,11 @@ def create_rag_agent():
 
     print("BM25-only chunks:", len(bm25_ids - chroma_ids))
 
-    print("Identical chunk ID sets:", chroma_ids == bm25_ids)
+    if chroma_ids != bm25_ids:
+        raise RuntimeError(
+            "Dense and sparse retrieval corpora do not match. "
+            "Execution stopped to prevent invalid retrieval results."
+        )
 
     print("\n=== BM25 RETRIEVAL TEST ===")
 

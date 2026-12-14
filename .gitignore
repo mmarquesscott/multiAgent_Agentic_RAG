@@ -12,7 +12,6 @@ __pycache__/
 *.pyc
 *.pyo
 *.pyd
-.pytest_cache/
 .mypy_cache/
 
 # ==========================================
@@ -59,6 +58,9 @@ secrets.json
 *.db-wal
 *.db-shm
 *.db-journal
+
+# Evaluation archives
+/*.zip
 
 # ==========================================
 # VECTOR DATABASES AND EMBEDDINGS
